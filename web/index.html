@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>MyLooi</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- La cara del robot -->
+  <canvas id="face"></canvas>
+
+  <!-- Cámara frontal (oculta, solo se usa para detectar caras) -->
+  <video id="cam" playsinline muted autoplay></video>
+
+  <!-- Pantalla de inicio: hace falta un toque para pantalla completa y cámara -->
+  <div id="start" class="overlay">
+    <div class="start-box">
+      <h1>MyLooi</h1>
+      <p>Toca la pantalla para despertarlo</p>
+      <p class="hint">Pedirá permiso para usar la cámara frontal</p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <button id="btn-panel" class="gear" aria-label="Ajustes">⚙</button>
+
+  <!-- Panel de ajustes y depuración -->
+  <aside id="panel" class="panel hidden" aria-label="Ajustes">
+    <header>
+      <h2>Ajustes</h2>
+      <button id="btn-close" class="close" aria-label="Cerrar">✕</button>
+    </header>
+
+    <section>
+      <h3>Estado</h3>
+      <dl class="status">
+        <dt>Cámara</dt><dd id="st-camera">—</dd>
+        <dt>Visión</dt><dd id="st-vision">—</dd>
+        <dt>Detección</dt><dd id="st-fps">—</dd>
+        <dt>Cara</dt><dd id="st-face">—</dd>
+        <dt>Ánimo</dt><dd id="st-mood">—</dd>
+      </dl>
+      <canvas id="preview" width="240" height="180"></canvas>
+    </section>
+
+    <section>
+      <h3>Mirada</h3>
+      <label class="row"><span>Invertir horizontal</span><input type="checkbox" id="set-mirrorX"></label>
+      <label class="row"><span>Invertir vertical</span><input type="checkbox" id="set-mirrorY"></label>
+      <label class="col"><span>Sensibilidad <output id="out-gain"></output></span>
+        <input type="range" id="set-gain" min="0.5" max="2.5" step="0.1"></label>
+      <label class="col"><span>Corrección horizontal <output id="out-offsetX"></output></span>
+        <input type="range" id="set-offsetX" min="-0.8" max="0.8" step="0.05"></label>
+      <label class="col"><span>Corrección vertical <output id="out-offsetY"></output></span>
+        <input type="range" id="set-offsetY" min="-0.8" max="0.8" step="0.05"></label>
+    </section>
+
+    <section>
+      <h3>Rendimiento y aspecto</h3>
+      <label class="row"><span>Detecciones por segundo</span>
+        <select id="set-detectHz">
+          <option value="4">4</option>
+          <option value="6">6</option>
+          <option value="10">10</option>
+          <option value="15">15</option>
+        </select>
+      </label>
+      <label class="row"><span>Brillo alrededor de los ojos</span><input type="checkbox" id="set-glow"></label>
+      <label class="row"><span>Color</span>
+        <select id="set-color">
+          <option value="#38e1ff">Cian</option>
+          <option value="#5dff8a">Verde</option>
+          <option value="#ffb23f">Naranja</option>
+          <option value="#ff5fa2">Rosa</option>
+          <option value="#f2f2f2">Blanco</option>
+        </select>
+      </label>
+    </section>
+
+    <section>
+      <h3>Probar expresiones</h3>
+      <div class="buttons" id="expr-buttons">
+        <button data-expr="neutral">Normal</button>
+        <button data-expr="happy">Feliz</button>
+        <button data-expr="sad">Triste</button>
+        <button data-expr="angry">Enfadado</button>
+        <button data-expr="surprised">Sorpresa</button>
+        <button data-expr="sleepy">Sueño</button>
+        <button data-expr="sleeping">Dormido</button>
+      </div>
+    </section>
+
+    <section>
+      <button id="btn-reset" class="secondary">Restaurar ajustes</button>
+    </section>
+  </aside>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

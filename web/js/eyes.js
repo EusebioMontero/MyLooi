@@ -1,0 +1,258 @@
+// Ojos animados del robot, dibujados en un <canvas>.
+//
+// Cada expresión es un conjunto de parámetros (tamaño, párpados, redondez).
+// Los ojos pasan de una a otra de forma suave, parpadean solos y miran
+// hacia el punto que les indiques con setGaze(x, y), en el rango -1..1.
+
+const EXPRESSIONS = {
+  //          escala X / Y     párpado sup.  inclinación  párpado inf.  redondez
+  neutral:   { sx: 1.00, sy: 1.00, top: 0.00, tilt: 0.0,   bottom: 0.00, round: 0.30 },
+  happy:     { sx: 1.06, sy: 1.00, top: 0.00, tilt: 0.0,   bottom: 0.50, round: 0.42 },
+  sad:       { sx: 1.00, sy: 0.92, top: 0.30, tilt: -0.9,  bottom: 0.00, round: 0.32 },
+  angry:     { sx: 1.00, sy: 0.92, top: 0.30, tilt: 0.9,   bottom: 0.00, round: 0.24 },
+  surprised: { sx: 1.12, sy: 1.16, top: 0.00, tilt: 0.0,   bottom: 0.00, round: 0.48 },
+  sleepy:    { sx: 1.04, sy: 1.00, top: 0.58, tilt: -0.15, bottom: 0.00, round: 0.30 },
+  sleeping:  { sx: 1.08, sy: 1.00, top: 0.94, tilt: 0.0,   bottom: 0.00, round: 0.30 },
+};
+
+export const EXPRESSION_NAMES = Object.keys(EXPRESSIONS);
+
+const MAX_DPR = 1.5; // más resolución no se nota y gasta batería
+
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.arcTo(x + w, y, x + w, y + rr, rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.arcTo(x + w, y + h, x + w - rr, y + h, rr);
+  ctx.lineTo(x + rr, y + h);
+  ctx.arcTo(x, y + h, x, y + h - rr, rr);
+  ctx.lineTo(x, y + rr);
+  ctx.arcTo(x, y, x + rr, y, rr);
+  ctx.closePath();
+}
+
+export class Eyes {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    // Los ojos se dibujan primero en un lienzo aparte y luego se copian con
+    // brillo; así el brillo sigue la forma real (con párpados incluidos).
+    this.off = document.createElement('canvas');
+    this.offCtx = this.off.getContext('2d');
+
+    this.color = '#38e1ff';
+    this.glow = true;
+
+    this.gaze = { x: 0, y: 0 };
+    this.gazeTarget = { x: 0, y: 0 };
+    this.gazeSpeed = 14; // cuanto mayor, más rápido llega la mirada al objetivo
+
+    this.exprName = 'neutral';
+    this.expr = { ...EXPRESSIONS.neutral };
+    this.exprSpeed = 7;
+
+    this.blinkEnabled = true;
+    this.blinkDur = 190; // ms
+    this.blinkT = -1; // -1 = sin parpadeo en curso
+    this.doubleBlink = false;
+    this.nextBlinkAt = performance.now() + 1500;
+
+    this.bounceY = 0;
+    this.bounceV = 0;
+    this.time = 0;
+    this.zzz = false;
+
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    const w = Math.max(1, Math.round(window.innerWidth * dpr));
+    const h = Math.max(1, Math.round(window.innerHeight * dpr));
+    for (const c of [this.canvas, this.off]) {
+      c.width = w;
+      c.height = h;
+    }
+    this.W = w;
+    this.H = h;
+  }
+
+  setGaze(x, y) {
+    this.gazeTarget.x = clamp(x, -1, 1);
+    this.gazeTarget.y = clamp(y, -1, 1);
+  }
+
+  setExpression(name) {
+    if (EXPRESSIONS[name]) this.exprName = name;
+  }
+
+  setColor(color) {
+    this.color = color;
+  }
+
+  setGlow(on) {
+    this.glow = !!on;
+  }
+
+  blink() {
+    if (this.blinkT < 0) this.blinkT = 0;
+  }
+
+  // Pequeño salto (por ejemplo, cuando le tocas)
+  bounce(strength = 1) {
+    this.bounceV -= 0.9 * strength;
+  }
+
+  update(dt, now) {
+    this.time += dt;
+
+    // Mirada: se acerca al objetivo de forma suave
+    const kg = 1 - Math.exp(-dt * this.gazeSpeed);
+    this.gaze.x += (this.gazeTarget.x - this.gaze.x) * kg;
+    this.gaze.y += (this.gazeTarget.y - this.gaze.y) * kg;
+
+    // Expresión: interpolamos cada parámetro
+    const target = EXPRESSIONS[this.exprName];
+    const ke = 1 - Math.exp(-dt * this.exprSpeed);
+    for (const key in target) {
+      this.expr[key] += (target[key] - this.expr[key]) * ke;
+    }
+
+    // Parpadeo automático
+    if (this.blinkEnabled && this.blinkT < 0 && now >= this.nextBlinkAt) {
+      this.blinkT = 0;
+      this.doubleBlink = Math.random() < 0.15;
+    }
+    if (this.blinkT >= 0) {
+      this.blinkT += dt * 1000;
+      if (this.blinkT >= this.blinkDur) {
+        this.blinkT = -1;
+        if (this.doubleBlink) {
+          this.doubleBlink = false;
+          this.nextBlinkAt = now + 90;
+        } else {
+          this.nextBlinkAt = now + 1800 + Math.random() * 4200;
+        }
+      }
+    }
+
+    // Rebote (muelle amortiguado)
+    this.bounceV += (-140 * this.bounceY - 11 * this.bounceV) * dt;
+    this.bounceY += this.bounceV * dt;
+  }
+
+  // 1 = ojo abierto, ~0 = cerrado
+  openness() {
+    if (this.blinkT < 0) return 1;
+    const p = clamp(this.blinkT / this.blinkDur, 0, 1);
+    const closing = p < 0.4 ? p / 0.4 : 1 - (p - 0.4) / 0.6;
+    return 1 - 0.94 * easeInOut(closing);
+  }
+
+  draw() {
+    const { ctx, off, offCtx: o, W, H } = this;
+    const e = this.expr;
+
+    o.clearRect(0, 0, W, H);
+
+    const breathe = 1 + 0.012 * Math.sin(this.time * 1.6);
+    const baseH = Math.min(H * 0.42, W * 0.3);
+    const baseW = baseH * 0.62;
+    const spacing = baseW * 1.15; // del centro de la pantalla al centro de cada ojo
+    const gx = this.gaze.x;
+    const gy = this.gaze.y;
+    const cx = W / 2 + gx * W * 0.14;
+    const cy = H / 2 + gy * H * 0.13 + this.bounceY * H;
+    const open = this.openness();
+
+    const centers = [];
+    for (const side of [-1, 1]) {
+      // Perspectiva: el ojo del lado hacia el que mira se ve algo mayor
+      const persp = 1 + 0.1 * gx * side;
+      const w = baseW * e.sx * persp * breathe;
+      const h = baseH * e.sy * persp * breathe * open;
+      const x = cx + side * spacing * (1 - 0.06 * Math.abs(gx));
+      this.drawEye(o, x, cy, w, h, side, e);
+      centers.push({ x, y: cy });
+    }
+
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    if (this.glow) {
+      ctx.shadowColor = this.color;
+      ctx.shadowBlur = baseH * 0.12;
+    }
+    ctx.drawImage(off, 0, 0);
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+
+    if (this.zzz) this.drawZzz(centers[1], baseW, baseH);
+  }
+
+  drawEye(o, x, y, w, h, side, e) {
+    const left = x - w / 2;
+    const right = x + w / 2;
+    const top = y - h / 2;
+    const bottom = y + h / 2;
+
+    o.save();
+    o.fillStyle = this.color;
+    roundRectPath(o, left, top, w, h, Math.min(w, h) * e.round);
+    o.fill();
+
+    // Los párpados "borran" parte del ojo
+    o.globalCompositeOperation = 'destination-out';
+    o.fillStyle = '#000';
+
+    // Párpado superior, con inclinación (enfadado / triste)
+    if (e.top > 0.005 || Math.abs(e.tilt) > 0.005) {
+      const inner = clamp(e.top + e.tilt * 0.22, -0.2, 1.2);
+      const outer = clamp(e.top - e.tilt * 0.22, -0.2, 1.2);
+      // El lado interior es el que mira al centro de la pantalla
+      const yLeft = top + (side < 0 ? outer : inner) * h;
+      const yRight = top + (side < 0 ? inner : outer) * h;
+      o.beginPath();
+      o.moveTo(left - 4, top - 4);
+      o.lineTo(right + 4, top - 4);
+      o.lineTo(right + 4, yRight);
+      o.lineTo(left - 4, yLeft);
+      o.closePath();
+      o.fill();
+    }
+
+    // Párpado inferior curvo: deja los ojos en forma de arco (cara feliz)
+    if (e.bottom > 0.005) {
+      const rx = w * 0.72;
+      const ry = h * 0.7;
+      const edge = bottom - e.bottom * h;
+      o.beginPath();
+      o.ellipse(x, edge + ry, rx, ry, 0, 0, Math.PI * 2);
+      o.fill();
+    }
+
+    o.restore();
+  }
+
+  drawZzz(eye, baseW, baseH) {
+    const { ctx } = this;
+    ctx.save();
+    ctx.fillStyle = this.color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let i = 0; i < 3; i++) {
+      const p = (this.time * 0.35 + i / 3) % 1;
+      const size = baseH * (0.1 + p * 0.12);
+      ctx.globalAlpha = Math.sin(p * Math.PI) * 0.85;
+      ctx.font = `bold ${Math.round(size)}px system-ui, sans-serif`;
+      ctx.fillText('z', eye.x + baseW * (0.55 + p * 0.6), eye.y - baseH * (0.35 + p * 0.55));
+    }
+    ctx.restore();
+  }
+}
