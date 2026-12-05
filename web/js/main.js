@@ -1,4 +1,4 @@
-import { Eyes } from './eyes.js';
+import { Eyes, EXPRESSION_NAMES } from './eyes.js';
 import { Behavior, MOOD_LABELS } from './behavior.js';
 import { FaceTracker } from './tracker.js';
 import { Recognizer } from './recognizer.js';
@@ -144,10 +144,36 @@ document.addEventListener('visibilitychange', () => {
 // ---------------------------------------------------------------------------
 // Toques en la cara
 
+const PET_AFTER_MS = 700; // dedo apoyado este tiempo = caricia
+let petTimer = null;
+
 $('face').addEventListener('pointerdown', () => {
   behavior.onTouch(performance.now());
   showGear();
   if (started && !document.fullscreenElement) goFullscreen();
+  clearTimeout(petTimer);
+  petTimer = setTimeout(() => behavior.onPet(true, performance.now()), PET_AFTER_MS);
+});
+
+for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+  $('face').addEventListener(type, () => {
+    clearTimeout(petTimer);
+    behavior.onPet(false, performance.now());
+  });
+}
+
+// Si zarandean el móvil (o lo cogen de golpe), se asusta y luego se marea
+const SHAKE_LIMIT = 14; // m/s², sin contar la gravedad
+window.addEventListener('devicemotion', (event) => {
+  const a = event.acceleration;
+  let strength = null;
+  if (a && a.x != null) {
+    strength = Math.hypot(a.x, a.y, a.z);
+  } else if (event.accelerationIncludingGravity && event.accelerationIncludingGravity.x != null) {
+    const g = event.accelerationIncludingGravity;
+    strength = Math.abs(Math.hypot(g.x, g.y, g.z) - 9.81);
+  }
+  if (strength != null && strength > SHAKE_LIMIT) behavior.onShake(performance.now());
 });
 
 let gearTimer = null;
@@ -171,6 +197,13 @@ async function recognizeTick() {
   const descriptor = await recognizer.describe(face.box);
   if (!descriptor || !behavior.faceVisible) return;
   behavior.onDescriptor(descriptor, people.match(descriptor, settings.recogThreshold), performance.now());
+
+  // Si mientras preguntaba el nombre resulta que sí conoce a esta persona,
+  // cierra el formulario (salvo que alguien esté escribiendo)
+  const input = $('ask-name');
+  if (isAskOpen() && behavior.identity.status === 'known' && !input.value.trim() && document.activeElement !== input) {
+    closeAsk();
+  }
 }
 
 // Toma n huellas de la cara que tenga delante (máx. 12 s)
@@ -392,8 +425,12 @@ $('btn-reset').addEventListener('click', () => {
   toast('Ajustes restaurados', 2000);
 });
 
-for (const btn of $('expr-buttons').querySelectorAll('button')) {
-  btn.addEventListener('click', () => behavior.force(btn.dataset.expr, performance.now()));
+for (const name of EXPRESSION_NAMES) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = MOOD_LABELS[name] || name;
+  btn.addEventListener('click', () => behavior.force(name, performance.now()));
+  $('expr-buttons').appendChild(btn);
 }
 
 function applySettings() {

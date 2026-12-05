@@ -65,15 +65,27 @@ Los ajustes se guardan en el navegador.
 
 | Situación | Reacción |
 | --- | --- |
-| Te ve | Te sigue con la mirada |
+| Te ve | Te sigue con la mirada, con pequeños movimientos sueltos |
 | Apareces tras un rato sin verte | Se sorprende |
-| Te reconoce | Se alegra y te saluda por tu nombre |
-| No te conoce | Te pregunta cómo te llamas |
+| Te reconoce | Te saluda por tu nombre: emocionado, feliz, con un guiño o con corazones |
+| No te conoce | Pone cara de curiosidad y te pregunta cómo te llamas |
+| Cambia la persona que tiene delante | Lo nota (al recomprobar cada 3 s o por un salto brusco de la cara) y vuelve a reconocer |
+| Te vas | Te busca con la mirada; si estuviste un rato y no vuelves, se pone triste y dice «¡Adiós, …!» |
+| Estás lejos | Entorna los ojos para verte |
 | Te acercas mucho | Pone cara feliz |
-| Le tocas la pantalla | Da un saltito y se alegra |
-| No hay nadie | Mira alrededor de vez en cuando |
+| Le tocas la pantalla | Da un saltito: feliz, emocionado o guiño |
+| 3 toques rápidos | Se enamora (ojos de corazón) |
+| Muchos toques seguidos | Se enfada: «¡Eh! ¡Para ya!» |
+| Dejas el dedo apoyado (caricia) | Pone cara de estar a gusto |
+| Zarandeas el móvil | Se asusta (tiembla) y luego se marea (espirales) |
+| De vez en cuando | Microgestos: guiños, curiosidad, miradas de reojo… |
+| 15 s sin nadie | Se aburre y mira hacia abajo |
 | 30 s sin nadie | Le entra sueño |
-| 75 s sin nadie | Se duerme (Zzz) hasta que vuelvas o le toques |
+| 75 s sin nadie | Se duerme (Zzz). Si le despiertas tocándole, se molesta un poco |
+
+Expresiones disponibles (puedes probarlas en **⚙ → Probar expresiones**): normal, feliz,
+emocionado, a gusto, enamorado, guiño, triste, enfadado, molesto, sorprendido, asustado,
+curioso, desconfiado, concentrado, aburrido, con sueño, dormido y mareado.
 
 ## Desarrollo
 
@@ -90,6 +102,12 @@ con `eyes`, `behavior`, `tracker`, `recognizer`, `people` y `settings`. Por ejem
 
 ```js
 mylooi.behavior.force('angry', performance.now(), 5000)
+```
+
+Pruebas del comportamiento (sin navegador, con Node 18 o superior):
+
+```bash
+node --test tests/*.test.mjs
 ```
 
 ### Archivos de la web

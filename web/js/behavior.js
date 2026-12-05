@@ -1,29 +1,61 @@
 // "Cerebro" del robot: decide qué expresión poner y hacia dónde mirar
-// según lo que ve la cámara, a quién reconoce y si le tocas la pantalla.
+// según lo que ve la cámara, a quién reconoce, si le tocas o le zarandean.
 
 const LOST_AFTER_MS = 700;       // sin ver la cara este tiempo = la ha perdido
 const GREET_AFTER_MS = 4000;     // si vuelves tras este tiempo, te saluda
-const SLEEPY_AFTER_MS = 30000;   // sin nadie delante: le entra sueño...
+const BORED_AFTER_MS = 15000;    // sin nadie delante: se aburre...
+const SLEEPY_AFTER_MS = 30000;   // ...le entra sueño...
 const SLEEP_AFTER_MS = 75000;    // ...y acaba durmiéndose
 const CLOSE_FACE_WIDTH = 0.42;   // cara muy cerca (fracción del ancho de imagen)
+const FAR_FACE_WIDTH = 0.1;      // cara lejos: entorna los ojos para verte
 
 // Reconocimiento
 const MIN_FACE_WIDTH = 0.1;      // caras más pequeñas no se intentan reconocer
 const CHECK_EVERY_MS = 700;      // mientras no sabe quién eres
-const RECHECK_EVERY_MS = 15000;  // cuando ya sabe quién eres, por si cambia la persona
+const RECHECK_EVERY_MS = 3000;   // cuando ya sabe quién eres, por si cambia la persona
+const MISSES_TO_RESET = 2;       // recomprobaciones seguidas sin parecido = otra persona
 const UNKNOWN_AFTER = 3;         // intentos sin parecido antes de darte por desconocido
 const MAX_UNKNOWN_SAMPLES = 6;
 
+// Un salto así entre dos detecciones seguidas = es otra cara
+const JUMP_POSITION = 0.3;       // fracción del ancho/alto de la imagen
+const JUMP_SIZE = 1.8;           // la cara crece o encoge este factor de golpe
+
+const SEARCH_MS = 7000;          // tras perder una cara, la busca con la mirada
+const GOODBYE_AFTER_MS = 2500;   // si no vuelves en este tiempo, se despide...
+const GOODBYE_MIN_KNOWN_MS = 8000; // ...pero solo si estuviste un rato
+
 const rand = (min, max) => min + Math.random() * (max - min);
+const pick = (options) => {
+  // options: [[peso, valor], ...]
+  const total = options.reduce((s, [w]) => s + w, 0);
+  let r = Math.random() * total;
+  for (const [w, v] of options) {
+    r -= w;
+    if (r <= 0) return v;
+  }
+  return options[options.length - 1][1];
+};
 
 export const MOOD_LABELS = {
   neutral: 'normal',
   happy: 'feliz',
+  excited: 'emocionado',
+  content: 'a gusto',
+  love: 'enamorado',
+  wink: 'guiño',
   sad: 'triste',
   angry: 'enfadado',
+  annoyed: 'molesto',
   surprised: 'sorprendido',
+  scared: 'asustado',
+  curious: 'curioso',
+  suspicious: 'desconfiado',
+  focused: 'concentrado',
+  bored: 'aburrido',
   sleepy: 'con sueño',
   sleeping: 'dormido',
+  dizzy: 'mareado',
 };
 
 const newIdentity = () => ({
@@ -32,7 +64,20 @@ const newIdentity = () => ({
   distance: null,
   unknownSamples: [],
   lastAttemptAt: -Infinity,
+  misses: 0,
+  knownSince: 0,
 });
+
+function isJump(prev, next) {
+  if (!prev || !next) return false;
+  const ratio = next.w / prev.w;
+  return (
+    Math.abs(next.x - prev.x) > JUMP_POSITION ||
+    Math.abs(next.y - prev.y) > JUMP_POSITION ||
+    ratio > JUMP_SIZE ||
+    ratio < 1 / JUMP_SIZE
+  );
+}
 
 export class Behavior {
   constructor(eyes, settings) {
@@ -51,18 +96,39 @@ export class Behavior {
 
     this.recognition = false;  // se activa cuando carga el reconocimiento
     this.identity = newIdentity();
-    this.onUnknown = null;     // callback(samples) cuando confirma un desconocido
+    this.lastIdentified = null; // { id, at }: a quién vio por última vez y cuándo
+    this.searchUntil = 0;
+    this.goodbye = null;        // { name, at }: despedida pendiente
+    this.onUnknown = null;      // callback(samples) cuando confirma un desconocido
+
+    this.taps = [];
+    this.angryUntil = 0;
+    this.petting = false;
+    this.shake = { active: false, since: 0, lastAt: 0 };
+    this.jitter = { x: 0, y: 0 };
+    this.nextJitterAt = now;
+    this.nextQuirkAt = now + rand(8000, 15000);
   }
 
-  // Resultado de cada detección de la cámara
+  // ---------------------------------------------------------------------
+  // Lo que ve la cámara
+
   onFace(result, now) {
     if (!result || !result.found) return;
     const wasVisible = this.faceVisible;
     const absentFor = now - this.lastFaceAt;
 
+    // Si la cara salta de sitio o de tamaño de golpe, es otra persona
+    if (wasVisible && isJump(this.face, result)) this.identity = newIdentity();
+
     this.face = result;
     this.faceVisible = true;
     this.lastFaceAt = now;
+    this.searchUntil = 0;
+    this.goodbye = null; // ha vuelto alguien: no hay despedida
+
+    const id = this.identity;
+    if (id.status === 'known' && id.person) this.lastIdentified = { id: id.person.id, at: now };
 
     if (!wasVisible) {
       if (this.mood === 'sleeping' || this.mood === 'sleepy') {
@@ -95,22 +161,39 @@ export class Behavior {
 
   // match: { person, distance } de People.match()
   onDescriptor(descriptor, match, now) {
-    const id = this.identity;
+    let id = this.identity;
     if (match.person) {
-      const isNew = id.status !== 'known' || !id.person || id.person.id !== match.person.id;
+      const same = id.status === 'known' && id.person && id.person.id === match.person.id;
+      if (!same) id.knownSince = now;
       id.status = 'known';
       id.person = match.person;
       id.distance = match.distance;
-      if (isNew) this.greet(`¡Hola, ${match.person.name}!`, now);
+      id.misses = 0;
+      if (!same) {
+        // Si es la misma persona que se fue hace nada, no repite el saludo
+        const last = this.lastIdentified;
+        const justSeen = last && last.id === match.person.id && now - last.at < GREET_AFTER_MS;
+        if (!justSeen) this.greet(`¡Hola, ${match.person.name}!`, now);
+      }
+      this.lastIdentified = { id: match.person.id, at: now };
       return;
     }
 
-    if (id.status === 'known') return; // un intento fallido no te convierte en desconocido
+    if (id.status === 'known') {
+      // Un fallo suelto puede ser mala luz o la cabeza girada; dos seguidos, otra persona
+      id.misses++;
+      id.distance = match.distance;
+      if (id.misses < MISSES_TO_RESET) return;
+      this.identity = newIdentity();
+      id = this.identity;
+      id.lastAttemptAt = now;
+    }
+
     id.distance = match.distance;
     if (id.unknownSamples.length < MAX_UNKNOWN_SAMPLES) id.unknownSamples.push(descriptor);
     if (id.status !== 'unknown' && id.unknownSamples.length >= UNKNOWN_AFTER) {
       id.status = 'unknown';
-      this.sequence([['surprised', 500]], now);
+      this.sequence([['surprised', 450], ['curious', 2500]], now);
       if (this.onUnknown) this.onUnknown(id.unknownSamples);
     } else if (id.status === 'none') {
       id.status = 'checking';
@@ -119,29 +202,83 @@ export class Behavior {
 
   // Cuando alguien acaba de decir su nombre en el formulario
   setKnown(person, now, text) {
-    this.identity.status = 'known';
-    this.identity.person = person;
-    this.identity.lastAttemptAt = now;
+    const id = this.identity;
+    id.status = 'known';
+    id.person = person;
+    id.lastAttemptAt = now;
+    id.misses = 0;
+    id.knownSince = now;
+    this.lastIdentified = { id: person.id, at: now };
     this.greet(text || `¡Hola, ${person.name}!`, now);
   }
 
   greet(text, now) {
-    this.sequence([['happy', 2400]], now);
+    this.sequence(
+      pick([
+        [35, [['excited', 1800], ['happy', 800]]],
+        [30, [['happy', 2400]]],
+        [20, [['wink', 800], ['happy', 1600]]],
+        [15, [['love', 2200]]],
+      ]),
+      now,
+    );
     this.eyes.bounce(0.7);
     this.eyes.say(text, 2600);
     this.lastActivityAt = now;
   }
 
   // ---------------------------------------------------------------------
+  // Toques, caricias y zarandeos
 
-  // Toque en la pantalla
   onTouch(now) {
+    this.taps = this.taps.filter((t) => now - t < 3000);
+    this.taps.push(now);
+    const quick = this.taps.filter((t) => now - t < 1500).length;
+
     if (this.mood === 'sleeping' || this.mood === 'sleepy') {
-      this.sequence([['surprised', 600], ['happy', 1200]], now);
+      // Le has despertado: primero susto y luego un poco de mal humor
+      this.sequence([['surprised', 600], ['annoyed', 1100]], now);
+    } else if (now < this.angryUntil) {
+      // Sigues dándole: sigue enfadado
+      this.sequence([['angry', 1500], ['annoyed', 900]], now);
+      this.angryUntil = now + 1500;
+    } else if (this.taps.length >= 8) {
+      this.sequence([['angry', 2200], ['annoyed', 900]], now);
+      this.eyes.say('¡Eh! ¡Para ya!', 1800);
+      this.angryUntil = now + 2200;
+      this.taps = [];
+    } else if (quick >= 3) {
+      this.sequence([['love', 2200]], now);
     } else {
-      this.sequence([['happy', 1400]], now);
+      this.sequence(
+        pick([
+          [45, [['happy', 1400]]],
+          [30, [['excited', 1200]]],
+          [25, [['wink', 800], ['happy', 600]]],
+        ]),
+        now,
+      );
     }
     this.eyes.bounce(1);
+    this.lastActivityAt = now;
+  }
+
+  // Dedo apoyado un rato en la pantalla = caricia
+  onPet(active, now) {
+    if (active === this.petting) return;
+    this.petting = active;
+    this.steps = null;
+    if (!active) this.sequence([['happy', 1200]], now);
+    this.lastActivityAt = now;
+  }
+
+  // Aceleración fuerte del móvil (le cogen o le zarandean)
+  onShake(now) {
+    if (!this.shake.active) {
+      this.shake.active = true;
+      this.shake.since = now;
+    }
+    this.shake.lastAt = now;
     this.lastActivityAt = now;
   }
 
@@ -160,52 +297,144 @@ export class Behavior {
     });
   }
 
+  // ---------------------------------------------------------------------
+
   update(dt, now) {
+    // ¿Se ha ido la cara?
     if (this.faceVisible && now - this.lastFaceAt > LOST_AFTER_MS) {
+      const id = this.identity;
+      if (id.status === 'known' && id.person && now - id.knownSince > GOODBYE_MIN_KNOWN_MS) {
+        this.goodbye = { name: id.person.name, at: this.lastFaceAt };
+      }
       this.faceVisible = false;
       this.identity = newIdentity(); // la próxima cara puede ser otra persona
+      // Empieza a buscar: primero mira hacia donde se fue la cara
+      const g = this.eyes.gazeTarget;
+      this.eyes.setGaze(g.x * 1.4, g.y * 1.2);
+      this.eyes.gazeSpeed = 8;
+      this.searchUntil = now + SEARCH_MS;
+      this.nextLookAt = now + 1200;
     }
 
-    // 1. ¿Qué expresión toca?
+    // Si no vuelve, se despide con pena
+    if (this.goodbye && !this.faceVisible && now - this.goodbye.at > GOODBYE_AFTER_MS) {
+      this.sequence([['sad', 2200]], now);
+      this.eyes.say(`¡Adiós, ${this.goodbye.name}!`, 1800);
+      this.goodbye = null;
+    }
+
+    // ¿Ha terminado el zarandeo?
+    let shaking = false;
+    if (this.shake.active) {
+      if (now - this.shake.lastAt > 500) {
+        this.shake.active = false;
+        const lasted = this.shake.lastAt - this.shake.since;
+        this.sequence(lasted > 600 ? [['dizzy', 2600], ['annoyed', 900]] : [['surprised', 600]], now);
+      } else {
+        shaking = now - this.shake.since > 150;
+      }
+    }
+
+    // 1. Expresión de fondo según la situación
     let expr = 'neutral';
     const idleFor = now - this.lastActivityAt;
     if (!this.faceVisible) {
       if (idleFor > SLEEP_AFTER_MS) expr = 'sleeping';
       else if (idleFor > SLEEPY_AFTER_MS) expr = 'sleepy';
-    } else if (this.face && this.face.w > CLOSE_FACE_WIDTH) {
+      else if (idleFor > BORED_AFTER_MS) expr = 'bored';
+    } else if (this.face.w > CLOSE_FACE_WIDTH) {
       expr = 'happy';
+    } else if (this.face.w < FAR_FACE_WIDTH) {
+      expr = 'focused';
+    } else if (this.identity.status === 'unknown') {
+      expr = 'curious';
     }
 
+    // 2. Encima: secuencias, caricias, zarandeos y lo forzado desde el panel
     if (this.steps) {
       const step = this.steps.find((s) => now >= s.from && now < s.until);
       if (step) expr = step.expr;
       else if (now >= this.steps[this.steps.length - 1].until) this.steps = null;
     }
-
+    if (this.petting) expr = 'content';
+    if (shaking) expr = 'scared';
     if (this.forced) {
       if (now < this.forced.until) expr = this.forced.expr;
       else this.forced = null;
     }
 
+    // 3. Microgestos de vez en cuando, para que parezca vivo
+    const awake = expr !== 'sleeping' && expr !== 'sleepy';
+    if (now >= this.nextQuirkAt) {
+      if (awake && !this.steps && !this.forced && !this.petting && !shaking) this.quirk(now);
+      this.nextQuirkAt = now + rand(12000, 30000);
+    }
+
     this.mood = expr;
     this.eyes.setExpression(expr);
     this.eyes.zzz = expr === 'sleeping';
-    this.eyes.blinkEnabled = expr !== 'sleeping';
-    this.eyes.blinkDur = expr === 'sleepy' ? 380 : 190;
+    this.eyes.blinkEnabled = expr !== 'sleeping' && expr !== 'dizzy';
+    this.eyes.blinkDur = expr === 'sleepy' || expr === 'bored' ? 380 : 190;
 
-    // 2. ¿Hacia dónde mira?
+    this.updateGaze(expr, now);
+  }
+
+  quirk(now) {
+    if (this.faceVisible) {
+      const known = this.identity.status === 'known';
+      this.sequence(
+        known
+          ? pick([[35, [['wink', 700]]], [30, [['happy', 1200]]], [20, [['love', 1300]]], [15, [['curious', 1400]]]])
+          : pick([[50, [['curious', 1400]]], [30, [['suspicious', 1500]]], [20, [['happy', 1000]]]]),
+        now,
+      );
+    } else {
+      // Sin nadie: echa un vistazo de reojo, con cara de curiosidad o desconfianza
+      this.sequence(pick([[60, [['curious', 1300]]], [40, [['suspicious', 1600]]]]), now);
+      this.eyes.setGaze(Math.random() < 0.5 ? -0.85 : 0.85, rand(-0.1, 0.1));
+      this.eyes.gazeSpeed = 10;
+      this.nextLookAt = now + 1600;
+    }
+  }
+
+  updateGaze(expr, now) {
     if (this.faceVisible && this.face) {
+      // Pequeños movimientos sueltos, como hacen los ojos de verdad
+      if (now >= this.nextJitterAt) {
+        this.jitter = { x: rand(-0.05, 0.05), y: rand(-0.04, 0.04) };
+        this.nextJitterAt = now + rand(500, 1400);
+      }
       const s = this.settings;
       let fx = this.face.x - 0.5;
       let fy = this.face.y - 0.5;
       if (s.mirrorX) fx = -fx;
       if (s.mirrorY) fy = -fy;
-      this.eyes.setGaze((fx * 2 + s.offsetX) * s.gain, (fy * 2 + s.offsetY) * s.gain);
+      this.eyes.setGaze(
+        (fx * 2 + s.offsetX) * s.gain + this.jitter.x,
+        (fy * 2 + s.offsetY) * s.gain + this.jitter.y,
+      );
       this.eyes.gazeSpeed = 10;
-    } else if (expr === 'sleeping') {
+      return;
+    }
+
+    if (expr === 'sleeping') {
       this.eyes.setGaze(0, 0.15);
       this.eyes.gazeSpeed = 2;
-    } else if (now >= this.nextLookAt) {
+      return;
+    }
+    if (expr === 'dizzy' || now < this.nextLookAt) return;
+
+    if (now < this.searchUntil) {
+      // Buscando la cara que se ha ido: mira rápido de un lado a otro
+      this.eyes.setGaze(rand(-0.95, 0.95), rand(-0.5, 0.5));
+      this.eyes.gazeSpeed = 18;
+      this.nextLookAt = now + rand(500, 1100);
+    } else if (expr === 'bored') {
+      // Aburrido: mira hacia abajo, despacio
+      this.eyes.setGaze(rand(-0.8, 0.8), rand(0.15, 0.5));
+      this.eyes.gazeSpeed = 3;
+      this.nextLookAt = now + rand(3000, 6000);
+    } else {
       // Nadie delante: mira alrededor de vez en cuando
       const sleepy = expr === 'sleepy';
       const center = Math.random() < 0.3;

@@ -1,21 +1,46 @@
 // Ojos animados del robot, dibujados en un <canvas>.
 //
-// Cada expresión es un conjunto de parámetros (tamaño, párpados, redondez).
-// Los ojos pasan de una a otra de forma suave, parpadean solos y miran
-// hacia el punto que les indiques con setGaze(x, y), en el rango -1..1.
+// Cada expresión es un conjunto de parámetros (tamaño, párpados, redondez,
+// temblor, saltitos…). Puede tener valores distintos para cada ojo (l = el de
+// la izquierda de la pantalla, r = el de la derecha) y una forma especial
+// (corazón o espiral). Los ojos pasan de una expresión a otra de forma suave,
+// parpadean solos y miran hacia donde les digas con setGaze(x, y) (-1..1).
 
+const BASE = { sx: 1, sy: 1, top: 0, tilt: 0, bottom: 0, low: 0, round: 0.3, shake: 0, hop: 0 };
+
+// top: párpado superior (0 = nada, 1 = cerrado). tilt: inclinación del párpado
+// (+ enfadado, - triste). bottom: párpado inferior curvo (ojos en arco).
+// low: párpado inferior recto (ojos entornados). shake: temblor. hop: saltitos.
+// shape: 'heart' | 'spiral'.
 const EXPRESSIONS = {
-  //          escala X / Y     párpado sup.  inclinación  párpado inf.  redondez
-  neutral:   { sx: 1.00, sy: 1.00, top: 0.00, tilt: 0.0,   bottom: 0.00, round: 0.30 },
-  happy:     { sx: 1.06, sy: 1.00, top: 0.00, tilt: 0.0,   bottom: 0.50, round: 0.42 },
-  sad:       { sx: 1.00, sy: 0.92, top: 0.30, tilt: -0.9,  bottom: 0.00, round: 0.32 },
-  angry:     { sx: 1.00, sy: 0.92, top: 0.30, tilt: 0.9,   bottom: 0.00, round: 0.24 },
-  surprised: { sx: 1.12, sy: 1.16, top: 0.00, tilt: 0.0,   bottom: 0.00, round: 0.48 },
-  sleepy:    { sx: 1.04, sy: 1.00, top: 0.58, tilt: -0.15, bottom: 0.00, round: 0.30 },
-  sleeping:  { sx: 1.08, sy: 1.00, top: 0.94, tilt: 0.0,   bottom: 0.00, round: 0.30 },
+  neutral:    {},
+  happy:      { sx: 1.06, bottom: 0.5, round: 0.42 },
+  excited:    { sx: 1.12, sy: 1.04, bottom: 0.48, round: 0.45, hop: 1 },
+  content:    { sx: 1.08, sy: 0.9, bottom: 0.8, round: 0.45 },
+  love:       { shape: 'heart', sx: 1.12, sy: 1.05, hop: 0.35 },
+  wink:       { l: { sx: 1.06, bottom: 0.5, round: 0.42 }, r: { sx: 1.08, sy: 0.9, bottom: 0.82, round: 0.45 } },
+  sad:        { sy: 0.92, top: 0.3, tilt: -0.9, round: 0.32 },
+  angry:      { sy: 0.92, top: 0.3, tilt: 0.9, round: 0.24 },
+  annoyed:    { l: { top: 0.42 }, r: { top: 0.5 }, round: 0.26 },
+  surprised:  { sx: 1.12, sy: 1.16, round: 0.48 },
+  scared:     { sx: 0.8, sy: 0.84, top: 0.1, tilt: -0.5, round: 0.5, shake: 1 },
+  curious:    { l: { sx: 1.12, sy: 1.14, round: 0.42 }, r: { sx: 0.9, sy: 0.84, top: 0.14, tilt: -0.3 } },
+  suspicious: { l: { top: 0.5, low: 0.18 }, r: { top: 0.34, low: 0.18 }, tilt: 0.25, round: 0.28 },
+  focused:    { top: 0.28, low: 0.24, round: 0.3 },
+  bored:      { sy: 0.95, top: 0.5, round: 0.3 },
+  sleepy:     { sx: 1.04, top: 0.58, tilt: -0.15 },
+  sleeping:   { sx: 1.08, top: 0.94 },
+  dizzy:      { shape: 'spiral', sx: 1.05, sy: 1.05 },
 };
 
 export const EXPRESSION_NAMES = Object.keys(EXPRESSIONS);
+
+// Parámetros finales de cada ojo para una expresión
+function targetFor(name, side) {
+  const e = EXPRESSIONS[name] || EXPRESSIONS.neutral;
+  const { l, r, shape, ...common } = e;
+  return { ...BASE, ...common, ...(side < 0 ? l : r) };
+}
 
 const MAX_DPR = 1.5; // más resolución no se nota y gasta batería
 
@@ -37,6 +62,16 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function heartPath(ctx, x, y, w, h) {
+  // Corazón dentro del recuadro (x, y) - (x + w, y + h)
+  const top = y + h * 0.3;
+  ctx.beginPath();
+  ctx.moveTo(x + w / 2, y + h);
+  ctx.bezierCurveTo(x - w * 0.15, y + h * 0.55, x + w * 0.02, y - h * 0.05, x + w / 2, top);
+  ctx.bezierCurveTo(x + w * 0.98, y - h * 0.05, x + w * 1.15, y + h * 0.55, x + w / 2, y + h);
+  ctx.closePath();
+}
+
 export class Eyes {
   constructor(canvas) {
     this.canvas = canvas;
@@ -54,8 +89,11 @@ export class Eyes {
     this.gazeSpeed = 14; // cuanto mayor, más rápido llega la mirada al objetivo
 
     this.exprName = 'neutral';
-    this.expr = { ...EXPRESSIONS.neutral };
+    this.eyeL = targetFor('neutral', -1);
+    this.eyeR = targetFor('neutral', 1);
     this.exprSpeed = 7;
+    this.shape = null;        // forma actual (null = ojo normal)
+    this.pendingShape = null; // forma que se pondrá a mitad del próximo parpadeo
 
     this.blinkEnabled = true;
     this.blinkDur = 190; // ms
@@ -88,12 +126,24 @@ export class Eyes {
   }
 
   setGaze(x, y) {
-    this.gazeTarget.x = clamp(x, -1, 1);
-    this.gazeTarget.y = clamp(y, -1, 1);
+    const nx = clamp(x, -1, 1);
+    const ny = clamp(y, -1, 1);
+    // Como las personas: un cambio grande de mirada a veces va con parpadeo
+    const jump = Math.hypot(nx - this.gazeTarget.x, ny - this.gazeTarget.y);
+    if (jump > 0.8 && Math.random() < 0.35) this.blink();
+    this.gazeTarget.x = nx;
+    this.gazeTarget.y = ny;
   }
 
   setExpression(name) {
-    if (EXPRESSIONS[name]) this.exprName = name;
+    if (!EXPRESSIONS[name] || name === this.exprName) return;
+    this.exprName = name;
+    const shape = EXPRESSIONS[name].shape || null;
+    if (shape !== this.shape) {
+      // El cambio de forma se esconde dentro de un parpadeo
+      this.pendingShape = shape;
+      this.blink(true);
+    }
   }
 
   setColor(color) {
@@ -104,8 +154,8 @@ export class Eyes {
     this.glow = !!on;
   }
 
-  blink() {
-    if (this.blinkT < 0) this.blinkT = 0;
+  blink(force = false) {
+    if (this.blinkT < 0 && (this.blinkEnabled || force)) this.blinkT = 0;
   }
 
   // Pequeño salto (por ejemplo, cuando le tocas)
@@ -127,11 +177,11 @@ export class Eyes {
     this.gaze.x += (this.gazeTarget.x - this.gaze.x) * kg;
     this.gaze.y += (this.gazeTarget.y - this.gaze.y) * kg;
 
-    // Expresión: interpolamos cada parámetro
-    const target = EXPRESSIONS[this.exprName];
+    // Expresión: interpolamos cada parámetro de cada ojo
     const ke = 1 - Math.exp(-dt * this.exprSpeed);
-    for (const key in target) {
-      this.expr[key] += (target[key] - this.expr[key]) * ke;
+    for (const [eye, side] of [[this.eyeL, -1], [this.eyeR, 1]]) {
+      const target = targetFor(this.exprName, side);
+      for (const key in target) eye[key] += (target[key] - eye[key]) * ke;
     }
 
     // Parpadeo automático
@@ -141,6 +191,10 @@ export class Eyes {
     }
     if (this.blinkT >= 0) {
       this.blinkT += dt * 1000;
+      // Con el ojo cerrado cambiamos de forma (corazón, espiral…)
+      if (this.pendingShape !== this.shape && this.blinkT >= this.blinkDur * 0.4) {
+        this.shape = this.pendingShape;
+      }
       if (this.blinkT >= this.blinkDur) {
         this.blinkT = -1;
         if (this.doubleBlink) {
@@ -169,11 +223,10 @@ export class Eyes {
 
   draw() {
     const { ctx, off, offCtx: o, W, H } = this;
-    const e = this.expr;
-
     o.clearRect(0, 0, W, H);
 
-    const breathe = 1 + 0.012 * Math.sin(this.time * 1.6);
+    const t = this.time;
+    const breathe = 1 + 0.012 * Math.sin(t * 1.6);
     const baseH = Math.min(H * 0.42, W * 0.3);
     const baseW = baseH * 0.62;
     const spacing = baseW * 1.15; // del centro de la pantalla al centro de cada ojo
@@ -184,14 +237,19 @@ export class Eyes {
     const open = this.openness();
 
     const centers = [];
-    for (const side of [-1, 1]) {
+    for (const [e, side] of [[this.eyeL, -1], [this.eyeR, 1]]) {
       // Perspectiva: el ojo del lado hacia el que mira se ve algo mayor
       const persp = 1 + 0.1 * gx * side;
       const w = baseW * e.sx * persp * breathe;
       const h = baseH * e.sy * persp * breathe * open;
-      const x = cx + side * spacing * (1 - 0.06 * Math.abs(gx));
-      this.drawEye(o, x, cy, w, h, side, e);
-      centers.push({ x, y: cy });
+      // Temblor (asustado) y saltitos (emocionado)
+      const shakeX = e.shake * baseW * 0.05 * Math.sin(t * 47 + side * 1.7);
+      const shakeY = e.shake * baseH * 0.025 * Math.sin(t * 59 + side);
+      const hop = e.hop * baseH * 0.09 * Math.abs(Math.sin(t * 7.5));
+      const x = cx + side * spacing * (1 - 0.06 * Math.abs(gx)) + shakeX;
+      const y = cy + shakeY - hop;
+      this.drawEye(o, x, y, w, h, side, e);
+      centers.push({ x, y });
     }
 
     ctx.fillStyle = '#000';
@@ -208,34 +266,10 @@ export class Eyes {
     if (this.caption) this.drawCaption(baseH);
   }
 
-  drawCaption(baseH) {
-    const { ctx, W, H, caption } = this;
-    const now = performance.now();
-    if (now >= caption.until) {
-      this.caption = null;
-      return;
-    }
-    const fadeIn = Math.min(1, (now - caption.from) / 250);
-    const fadeOut = Math.min(1, (caption.until - now) / 400);
-    ctx.save();
-    ctx.globalAlpha = Math.min(fadeIn, fadeOut);
-    ctx.fillStyle = this.color;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    let size = Math.round(baseH * 0.2);
-    ctx.font = `600 ${size}px system-ui, sans-serif`;
-    // Que quepa en la pantalla aunque el nombre sea largo
-    const maxW = W * 0.9;
-    const width = ctx.measureText(caption.text).width;
-    if (width > maxW) {
-      size = Math.floor((size * maxW) / width);
-      ctx.font = `600 ${size}px system-ui, sans-serif`;
-    }
-    ctx.fillText(caption.text, W / 2, H - Math.max(size, H * 0.1));
-    ctx.restore();
-  }
-
   drawEye(o, x, y, w, h, side, e) {
+    if (this.shape === 'heart') return this.drawHeart(o, x, y, w, h);
+    if (this.shape === 'spiral') return this.drawSpiral(o, x, y, w, h, side);
+
     const left = x - w / 2;
     const right = x + w / 2;
     const top = y - h / 2;
@@ -266,6 +300,11 @@ export class Eyes {
       o.fill();
     }
 
+    // Párpado inferior recto: ojos entornados
+    if (e.low > 0.005) {
+      o.fillRect(left - 4, bottom - e.low * h, w + 8, e.low * h + 4);
+    }
+
     // Párpado inferior curvo: deja los ojos en forma de arco (cara feliz)
     if (e.bottom > 0.005) {
       const rx = w * 0.72;
@@ -276,6 +315,39 @@ export class Eyes {
       o.fill();
     }
 
+    o.restore();
+  }
+
+  drawHeart(o, x, y, w, h) {
+    const pulse = 1 + 0.07 * Math.max(0, Math.sin(this.time * 7));
+    const size = Math.max(w * 1.45, h * 0.75) * pulse;
+    const hh = size * 0.92 * Math.max(0.06, h / (w * 1.6));
+    o.save();
+    o.fillStyle = this.color;
+    heartPath(o, x - size / 2, y - hh / 2, size, Math.min(size * 0.92, hh));
+    o.fill();
+    o.restore();
+  }
+
+  drawSpiral(o, x, y, w, h, side) {
+    const r = Math.min(w, h) * 0.55;
+    if (r < 2) return;
+    const turns = 3;
+    const rot = this.time * 6 * side;
+    o.save();
+    o.strokeStyle = this.color;
+    o.lineWidth = Math.max(2, r * 0.18);
+    o.lineCap = 'round';
+    o.beginPath();
+    for (let i = 0; i <= 120; i++) {
+      const a = (i / 120) * turns * Math.PI * 2;
+      const rr = (r * i) / 120;
+      const px = x + Math.cos(a + rot) * rr;
+      const py = y + Math.sin(a + rot) * rr;
+      if (i === 0) o.moveTo(px, py);
+      else o.lineTo(px, py);
+    }
+    o.stroke();
     o.restore();
   }
 
@@ -292,6 +364,33 @@ export class Eyes {
       ctx.font = `bold ${Math.round(size)}px system-ui, sans-serif`;
       ctx.fillText('z', eye.x + baseW * (0.55 + p * 0.6), eye.y - baseH * (0.35 + p * 0.55));
     }
+    ctx.restore();
+  }
+
+  drawCaption(baseH) {
+    const { ctx, W, H, caption } = this;
+    const now = performance.now();
+    if (now >= caption.until) {
+      this.caption = null;
+      return;
+    }
+    const fadeIn = Math.min(1, (now - caption.from) / 250);
+    const fadeOut = Math.min(1, (caption.until - now) / 400);
+    ctx.save();
+    ctx.globalAlpha = Math.min(fadeIn, fadeOut);
+    ctx.fillStyle = this.color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    let size = Math.round(baseH * 0.2);
+    ctx.font = `600 ${size}px system-ui, sans-serif`;
+    // Que quepa en la pantalla aunque el nombre sea largo
+    const maxW = W * 0.9;
+    const width = ctx.measureText(caption.text).width;
+    if (width > maxW) {
+      size = Math.floor((size * maxW) / width);
+      ctx.font = `600 ${size}px system-ui, sans-serif`;
+    }
+    ctx.fillText(caption.text, W / 2, H - Math.max(size, H * 0.1));
     ctx.restore();
   }
 }
