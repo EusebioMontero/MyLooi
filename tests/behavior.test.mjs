@@ -184,6 +184,21 @@ test('caricia = a gusto; zarandeo = asustado y luego mareado', () => {
   assert.equal(b.mood, 'dizzy');
 });
 
+test('al perderte, busca primero hacia donde te fuiste y luego al otro lado', () => {
+  const { b, eyes, t0 } = setup();
+  // Cara a la izquierda de la imagen = a la derecha del robot (la cámara invierte)
+  let t = see(b, t0, 500, face(0.2));
+  assert.ok(eyes.gazeTarget.x > 0);
+
+  t = nobody(b, t, 800);
+  assert.equal(b.faceVisible, false);
+  assert.equal(eyes.gazeTarget.x, 1, 'gira hacia donde se fue');
+  assert.equal(b.mood, 'focused', 'entorna los ojos mientras busca');
+
+  t = nobody(b, t, 1200);
+  assert.equal(eyes.gazeTarget.x, -1, 'después mira al otro lado');
+});
+
 test('sin nadie: se aburre, le entra sueño y se duerme', () => {
   const { b, t0 } = setup();
   b.update(0.1, t0 + 16000);

@@ -98,6 +98,7 @@ export class Behavior {
     this.identity = newIdentity();
     this.lastIdentified = null; // { id, at }: a quién vio por última vez y cuándo
     this.searchUntil = 0;
+    this.scan = null;           // posiciones del barrido al buscar
     this.goodbye = null;        // { name, at }: despedida pendiente
     this.onUnknown = null;      // callback(samples) cuando confirma un desconocido
 
@@ -308,12 +309,15 @@ export class Behavior {
       }
       this.faceVisible = false;
       this.identity = newIdentity(); // la próxima cara puede ser otra persona
-      // Empieza a buscar: primero mira hacia donde se fue la cara
+      // Empieza a buscar: primero gira hacia donde se fue la cara...
       const g = this.eyes.gazeTarget;
-      this.eyes.setGaze(g.x * 1.4, g.y * 1.2);
-      this.eyes.gazeSpeed = 8;
+      const dir = g.x < 0 ? -1 : 1;
+      this.eyes.setGaze(dir, g.y * 0.5);
+      this.eyes.gazeSpeed = 7;
+      // ...y luego barre de un lado a otro, cada vez un poco menos
+      this.scan = [-dir, dir * 0.85, -dir * 0.85, dir * 0.6, -dir * 0.6, 0];
       this.searchUntil = now + SEARCH_MS;
-      this.nextLookAt = now + 1200;
+      this.nextLookAt = now + 1100;
     }
 
     // Si no vuelve, se despide con pena
@@ -342,6 +346,7 @@ export class Behavior {
       if (idleFor > SLEEP_AFTER_MS) expr = 'sleeping';
       else if (idleFor > SLEEPY_AFTER_MS) expr = 'sleepy';
       else if (idleFor > BORED_AFTER_MS) expr = 'bored';
+      else if (now < this.searchUntil) expr = 'focused'; // buscando: ojos entornados
     } else if (this.face.w > CLOSE_FACE_WIDTH) {
       expr = 'happy';
     } else if (this.face.w < FAR_FACE_WIDTH) {
@@ -424,11 +429,11 @@ export class Behavior {
     }
     if (expr === 'dizzy' || now < this.nextLookAt) return;
 
-    if (now < this.searchUntil) {
-      // Buscando la cara que se ha ido: mira rápido de un lado a otro
-      this.eyes.setGaze(rand(-0.95, 0.95), rand(-0.5, 0.5));
-      this.eyes.gazeSpeed = 18;
-      this.nextLookAt = now + rand(500, 1100);
+    if (now < this.searchUntil && this.scan && this.scan.length) {
+      // Buscando la cara que se ha ido: barrido de lado a lado, girando la "cabeza"
+      this.eyes.setGaze(this.scan.shift(), 0);
+      this.eyes.gazeSpeed = 7;
+      this.nextLookAt = now + 950;
     } else if (expr === 'bored') {
       // Aburrido: mira hacia abajo, despacio
       this.eyes.setGaze(rand(-0.8, 0.8), rand(0.15, 0.5));

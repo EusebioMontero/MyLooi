@@ -387,6 +387,8 @@ const CONTROLS = [
   { key: 'mirrorX', type: 'bool' },
   { key: 'mirrorY', type: 'bool' },
   { key: 'glow', type: 'bool' },
+  { key: 'glint', type: 'bool' },
+  { key: 'depth3d', type: 'number' },
   { key: 'gain', type: 'number' },
   { key: 'offsetX', type: 'number' },
   { key: 'offsetY', type: 'number' },
@@ -436,6 +438,8 @@ for (const name of EXPRESSION_NAMES) {
 function applySettings() {
   eyes.setColor(settings.color);
   eyes.setGlow(settings.glow);
+  eyes.depth = settings.depth3d;
+  eyes.glint = settings.glint;
   tracker.setRate(settings.detectHz);
   document.documentElement.style.setProperty('--accent', settings.color);
 }

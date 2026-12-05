@@ -11,6 +11,8 @@ export const DEFAULTS = Object.freeze({
   offsetY: 0,
   detectHz: 6,        // detecciones por segundo (bájalo si los ojos van a tirones)
   glow: true,
+  depth3d: 1,         // efecto 3D al mirar a los lados (0 = ojos planos)
+  glint: true,        // reflejo de luz en los ojos
   color: '#38e1ff',
   recogThreshold: 0.5, // tolerancia al reconocer: más alto = acepta parecidos más lejanos
 });

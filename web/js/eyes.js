@@ -26,7 +26,7 @@ const EXPRESSIONS = {
   scared:     { sx: 0.8, sy: 0.84, top: 0.1, tilt: -0.5, round: 0.5, shake: 1 },
   curious:    { l: { sx: 1.12, sy: 1.14, round: 0.42 }, r: { sx: 0.9, sy: 0.84, top: 0.14, tilt: -0.3 } },
   suspicious: { l: { top: 0.5, low: 0.18 }, r: { top: 0.34, low: 0.18 }, tilt: 0.25, round: 0.28 },
-  focused:    { top: 0.28, low: 0.24, round: 0.3 },
+  focused:    { top: 0.2, low: 0.15, round: 0.38 },
   bored:      { sy: 0.95, top: 0.5, round: 0.3 },
   sleepy:     { sx: 1.04, top: 0.58, tilt: -0.15 },
   sleeping:   { sx: 1.08, top: 0.94 },
@@ -43,6 +43,16 @@ function targetFor(name, side) {
 }
 
 const MAX_DPR = 1.5; // más resolución no se nota y gasta batería
+
+// Efecto 3D: la cabeza es una esfera y los ojos van pegados a su superficie.
+// Mirar a un lado = girar la esfera, así que los ojos se desplazan, el que se
+// aleja se estrecha y encoge, y el que se acerca crece.
+const DEG = Math.PI / 180;
+const EYE_ANGLE = 22 * DEG; // separación de cada ojo respecto al centro de la cara
+const MAX_YAW = 45 * DEG;   // giro máximo a izquierda/derecha
+const MAX_PITCH = 20 * DEG; // giro máximo arriba/abajo
+const CAMERA = 4;           // distancia del observador, en radios de la esfera (perspectiva)
+const DAMPING = 0.7;        // < 1: la mirada se pasa un pelín al llegar y vuelve
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -85,8 +95,12 @@ export class Eyes {
     this.glow = true;
 
     this.gaze = { x: 0, y: 0 };
+    this.gazeVel = { x: 0, y: 0 };
     this.gazeTarget = { x: 0, y: 0 };
     this.gazeSpeed = 14; // cuanto mayor, más rápido llega la mirada al objetivo
+
+    this.depth = 1;     // intensidad del efecto 3D (0 = ojos planos)
+    this.glint = true;  // reflejo de luz en los ojos
 
     this.exprName = 'neutral';
     this.eyeL = targetFor('neutral', -1);
@@ -172,10 +186,19 @@ export class Eyes {
   update(dt, now) {
     this.time += dt;
 
-    // Mirada: se acerca al objetivo de forma suave
-    const kg = 1 - Math.exp(-dt * this.gazeSpeed);
-    this.gaze.x += (this.gazeTarget.x - this.gaze.x) * kg;
-    this.gaze.y += (this.gazeTarget.y - this.gaze.y) * kg;
+    // Mirada: un muelle amortiguado. Arranca rápido, se pasa un poco y se asienta,
+    // que es lo que hace que el movimiento parezca vivo. Pasos pequeños para que
+    // sea estable aunque el móvil vaya a tirones.
+    const k = this.gazeSpeed * this.gazeSpeed;
+    const c = 2 * DAMPING * this.gazeSpeed;
+    for (let left = dt; left > 0; left -= 1 / 120) {
+      const h = Math.min(left, 1 / 120);
+      for (const axis of ['x', 'y']) {
+        const a = k * (this.gazeTarget[axis] - this.gaze[axis]) - c * this.gazeVel[axis];
+        this.gazeVel[axis] += a * h;
+        this.gaze[axis] += this.gazeVel[axis] * h;
+      }
+    }
 
     // Expresión: interpolamos cada parámetro de cada ojo
     const ke = 1 - Math.exp(-dt * this.exprSpeed);
@@ -232,22 +255,43 @@ export class Eyes {
     const spacing = baseW * 1.15; // del centro de la pantalla al centro de cada ojo
     const gx = this.gaze.x;
     const gy = this.gaze.y;
-    const cx = W / 2 + gx * W * 0.14;
-    const cy = H / 2 + gy * H * 0.13 + this.bounceY * H - this.liftCur * H;
+    const depth = this.depth;
+
+    // Con el 3D al mínimo, los ojos solo se desplazan (como antes)
+    const cx = W / 2 + gx * W * 0.14 * (1 - depth);
+    const cy = H / 2 + gy * H * 0.13 * (1 - depth) + this.bounceY * H - this.liftCur * H;
     const open = this.openness();
+
+    // Giro de la "cabeza" y tamaño de la esfera
+    const yaw = gx * MAX_YAW * depth;
+    const pitch = gy * MAX_PITCH * depth;
+    const R = spacing / Math.sin(EYE_ANGLE);
+    const D = R * CAMERA;
+    const z0 = R * Math.cos(EYE_ANGLE);
+
+    // Al moverse rápido, los ojos se estiran en la dirección del movimiento
+    const speed = Math.abs(this.gazeVel.x);
+    const stretch = 1 + Math.min(0.22, speed * 0.02);
+    const squash = 1 - Math.min(0.12, speed * 0.01);
 
     const centers = [];
     for (const [e, side] of [[this.eyeL, -1], [this.eyeR, 1]]) {
-      // Perspectiva: el ojo del lado hacia el que mira se ve algo mayor
-      const persp = 1 + 0.1 * gx * side;
-      const w = baseW * e.sx * persp * breathe;
-      const h = baseH * e.sy * persp * breathe * open;
+      // Posición del ojo en la esfera girada y proyectada con perspectiva
+      const a = side * EYE_ANGLE + yaw;
+      const z = R * Math.cos(a) * Math.cos(pitch);
+      const persp = (D - z0) / (D - z);                                // más cerca = más grande
+      const fore = Math.max(0.22, Math.cos(a) / Math.cos(EYE_ANGLE)); // de lado = más estrecho
+      const ex = R * Math.sin(a) * persp;
+      const ey = R * Math.cos(a) * Math.sin(pitch) * persp;
+
+      const w = baseW * e.sx * fore * persp * breathe * stretch;
+      const h = baseH * e.sy * persp * Math.cos(pitch) * breathe * squash * open;
       // Temblor (asustado) y saltitos (emocionado)
       const shakeX = e.shake * baseW * 0.05 * Math.sin(t * 47 + side * 1.7);
       const shakeY = e.shake * baseH * 0.025 * Math.sin(t * 59 + side);
       const hop = e.hop * baseH * 0.09 * Math.abs(Math.sin(t * 7.5));
-      const x = cx + side * spacing * (1 - 0.06 * Math.abs(gx)) + shakeX;
-      const y = cy + shakeY - hop;
+      const x = cx + ex + shakeX;
+      const y = cy + ey + shakeY - hop;
       this.drawEye(o, x, y, w, h, side, e);
       centers.push({ x, y });
     }
@@ -279,6 +323,24 @@ export class Eyes {
     o.fillStyle = this.color;
     roundRectPath(o, left, top, w, h, Math.min(w, h) * e.round);
     o.fill();
+
+    // Reflejo: se mueve al revés que la mirada, como en una superficie curva.
+    // 'source-atop' hace que solo se pinte dentro del ojo.
+    if (this.glint && this.depth > 0 && h > w * 0.3) {
+      o.globalCompositeOperation = 'source-atop';
+      o.fillStyle = `rgba(255, 255, 255, ${0.5 * this.depth})`;
+      o.beginPath();
+      o.ellipse(
+        x - w * 0.2 - this.gaze.x * w * 0.12,
+        y - h * 0.24 + e.top * h * 0.75 - this.gaze.y * h * 0.08, // por debajo del párpado
+        w * 0.13,
+        h * 0.085,
+        -0.35,
+        0,
+        Math.PI * 2,
+      );
+      o.fill();
+    }
 
     // Los párpados "borran" parte del ojo
     o.globalCompositeOperation = 'destination-out';

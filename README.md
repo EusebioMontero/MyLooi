@@ -58,6 +58,8 @@ de la cara detectada, las detecciones por segundo y el ánimo del robot.
 | Los ojos se mueven poco o demasiado | Cambia la **Sensibilidad** |
 | Estando centrado, los ojos no miran al frente | Ajusta la **Corrección horizontal / vertical** (la cámara no está en el centro de la pantalla) |
 | La animación va a tirones | Baja las **Detecciones por segundo** o quita el **Brillo** |
+| El giro 3D al mirar a los lados es demasiado (o poco) | Ajusta **Efecto 3D al mirar** (0 = ojos planos) |
+| No te gusta el reflejo blanco en los ojos | Desactiva **Reflejo en los ojos** |
 
 Los ajustes se guardan en el navegador.
 
@@ -65,12 +67,12 @@ Los ajustes se guardan en el navegador.
 
 | Situación | Reacción |
 | --- | --- |
-| Te ve | Te sigue con la mirada, con pequeños movimientos sueltos |
+| Te ve | Te sigue girando la «cabeza» en 3D, con pequeños movimientos sueltos |
 | Apareces tras un rato sin verte | Se sorprende |
 | Te reconoce | Te saluda por tu nombre: emocionado, feliz, con un guiño o con corazones |
 | No te conoce | Pone cara de curiosidad y te pregunta cómo te llamas |
 | Cambia la persona que tiene delante | Lo nota (al recomprobar cada 3 s o por un salto brusco de la cara) y vuelve a reconocer |
-| Te vas | Te busca con la mirada; si estuviste un rato y no vuelves, se pone triste y dice «¡Adiós, …!» |
+| Te vas | Entorna los ojos y te busca: gira hacia donde te fuiste y barre de lado a lado. Si estuviste un rato y no vuelves, se pone triste y dice «¡Adiós, …!» |
 | Estás lejos | Entorna los ojos para verte |
 | Te acercas mucho | Pone cara feliz |
 | Le tocas la pantalla | Da un saltito: feliz, emocionado o guiño |
@@ -131,6 +133,11 @@ node --test tests/*.test.mjs
   pequeño + 68 puntos + red de reconocimiento. Solo se ejecuta al aparecer una cara (cada 0,7 s
   hasta saber quién es) y cada 15 s después, no en cada fotograma. Al cargar hace una pasada en
   vacío para que el primer saludo no tarde.
+- **Efecto 3D** (`eyes.js`): la cabeza es una esfera con los ojos pegados a 22° del centro.
+  Mirar a un lado la gira hasta 45° (y 20° arriba/abajo) y cada ojo se proyecta con
+  perspectiva: el que se aleja se estrecha (coseno del ángulo) y encoge, el que se acerca crece.
+  La mirada se mueve con un muelle amortiguado (se pasa un pelín y vuelve) y los ojos se
+  estiran al moverse rápido. El reflejo se mueve al revés que la mirada.
 - La cámara se pide a 640×480: la detección no lo nota y el reconocimiento necesita más detalle.
 - Detección a 6 por segundo por defecto y dibujado a 30 fps como máximo, con la resolución
   limitada a 1,5× para no calentar el móvil.
