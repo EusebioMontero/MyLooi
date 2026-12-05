@@ -21,11 +21,11 @@ hardware/   Piezas para imprimir en 3D y lista de componentes.
 
 ## Probarlo en el móvil
 
-1. La primera vez, activa GitHub Pages: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-   Cada `push` a `main` que toque `web/` vuelve a publicar la web.
-2. Abre en Chrome del Honor 8: **https://eusebiomontero.github.io/MyLooi/**
-3. Toca la pantalla y acepta el permiso de cámara.
-4. Opcional: menú de Chrome → **Añadir a pantalla de inicio**. Así se abre a pantalla completa y en horizontal.
+1. Abre en Chrome del Honor 8: **https://eusebiomontero.github.io/MyLooi/**
+2. Toca la pantalla y acepta el permiso de cámara.
+3. Opcional: menú de Chrome → **Añadir a pantalla de inicio**. Así se abre a pantalla completa y en horizontal.
+
+La web se publica sola con GitHub Actions cada vez que haces `push` a `main` con cambios en `web/`.
 
 La primera vez descarga unos 10 MB (MediaPipe y el modelo de caras); después tira de caché.
 
