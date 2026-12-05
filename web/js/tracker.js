@@ -34,8 +34,10 @@ export class FaceTracker {
       audio: false,
       video: {
         facingMode: 'user',
-        width: { ideal: 320 },
-        height: { ideal: 240 },
+        // 640×480: la detección no lo nota (trabaja a 128 px) y el
+        // reconocimiento de personas necesita más detalle de la cara
+        width: { ideal: 640 },
+        height: { ideal: 480 },
         frameRate: { ideal: 15, max: 30 },
       },
     });

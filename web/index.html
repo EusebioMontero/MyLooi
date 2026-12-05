@@ -28,6 +28,16 @@
 
   <div id="toast" class="toast hidden" role="status"></div>
 
+  <!-- Aparece cuando ve una cara que no conoce -->
+  <form id="ask" class="ask hidden" autocomplete="off">
+    <p>No te conozco. ¿Cómo te llamas?</p>
+    <div class="ask-row">
+      <input id="ask-name" type="text" maxlength="24" placeholder="Tu nombre" enterkeyhint="done" autocapitalize="words">
+      <button type="submit">Guardar</button>
+    </div>
+    <button type="button" id="ask-later" class="link">Ahora no</button>
+  </form>
+
   <button id="btn-panel" class="gear" aria-label="Ajustes">⚙</button>
 
   <!-- Panel de ajustes y depuración -->
@@ -44,9 +54,24 @@
         <dt>Visión</dt><dd id="st-vision">—</dd>
         <dt>Detección</dt><dd id="st-fps">—</dd>
         <dt>Cara</dt><dd id="st-face">—</dd>
+        <dt>Persona</dt><dd id="st-person">—</dd>
         <dt>Ánimo</dt><dd id="st-mood">—</dd>
       </dl>
       <canvas id="preview" width="240" height="180"></canvas>
+    </section>
+
+    <section>
+      <h3>Personas</h3>
+      <p class="note" id="recog-status">Reconocimiento: sin iniciar</p>
+      <ul id="people-list" class="people"></ul>
+      <form id="teach" class="ask-row" autocomplete="off">
+        <input id="teach-name" type="text" maxlength="24" placeholder="Nombre" autocapitalize="words">
+        <button type="submit">Aprender cara</button>
+      </form>
+      <p class="note">Ponte delante de la cámara. Si el nombre ya existe, se añaden muestras a esa persona.</p>
+      <label class="col"><span>Tolerancia al reconocer <output id="out-recogThreshold"></output></span>
+        <input type="range" id="set-recogThreshold" min="0.35" max="0.65" step="0.01"></label>
+      <p class="note">Más baja = más estricto (menos confusiones, pero a veces no te reconoce). Las caras se guardan solo en este móvil.</p>
     </section>
 
     <section>

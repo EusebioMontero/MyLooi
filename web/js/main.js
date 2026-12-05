@@ -1,9 +1,12 @@
 import { Eyes } from './eyes.js';
 import { Behavior, MOOD_LABELS } from './behavior.js';
 import { FaceTracker } from './tracker.js';
+import { Recognizer } from './recognizer.js';
+import { People } from './people.js';
 import { loadSettings, saveSettings, resetSettings } from './settings.js';
 
 const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const settings = loadSettings();
 const eyes = new Eyes($('face'));
@@ -12,8 +15,10 @@ const tracker = new FaceTracker($('cam'), {
   onFace: (result, now) => behavior.onFace(result, now),
   onStatus: (msg) => toast(msg, 5000),
 });
+const recognizer = new Recognizer($('cam'));
+const people = new People();
 
-const status = { camera: 'sin iniciar', vision: 'sin iniciar' };
+const status = { camera: 'sin iniciar', vision: 'sin iniciar', recog: 'sin iniciar' };
 let started = false;
 let panelOpen = false;
 
@@ -75,6 +80,23 @@ async function start() {
     console.error(err);
     status.vision = 'error';
     toast('No se pudo cargar la detección de caras. ¿Hay conexión a internet?', 7000);
+    return;
+  }
+
+  loadRecognizer(); // en segundo plano: los ojos ya funcionan mientras carga
+}
+
+async function loadRecognizer() {
+  try {
+    status.recog = 'cargando…';
+    await recognizer.load();
+    status.recog = `listo (${recognizer.backend})`;
+    behavior.recognition = true;
+    setInterval(recognizeTick, 250);
+  } catch (err) {
+    console.error(err);
+    status.recog = 'no disponible';
+    toast('No se pudo cargar el reconocimiento de personas', 5000);
   }
 }
 
@@ -136,6 +158,183 @@ function showGear() {
 }
 
 // ---------------------------------------------------------------------------
+// Reconocimiento de personas
+
+let capturing = false; // aprendiendo una cara: no reconocer a la vez
+
+async function recognizeTick() {
+  const now = performance.now();
+  if (capturing || recognizer.busy || !behavior.wantsRecognition(now)) return;
+  const face = tracker.last;
+  if (!face || !face.found) return;
+  behavior.markAttempt(now);
+  const descriptor = await recognizer.describe(face.box);
+  if (!descriptor || !behavior.faceVisible) return;
+  behavior.onDescriptor(descriptor, people.match(descriptor, settings.recogThreshold), performance.now());
+}
+
+// Toma n huellas de la cara que tenga delante (máx. 12 s)
+async function captureSamples(n, onProgress) {
+  const samples = [];
+  const end = performance.now() + 12000;
+  capturing = true;
+  try {
+    while (samples.length < n && performance.now() < end) {
+      const face = tracker.last;
+      if (face && face.found && behavior.faceVisible && !recognizer.busy) {
+        const d = await recognizer.describe(face.box);
+        if (d) {
+          samples.push(d);
+          if (onProgress) onProgress(samples.length);
+          await sleep(350); // entre muestras, para que varíen un poco
+          continue;
+        }
+      }
+      await sleep(150);
+    }
+  } finally {
+    capturing = false;
+  }
+  return samples;
+}
+
+// --- Formulario "¿Cómo te llamas?" ------------------------------------------
+
+const ASK_COOLDOWN_MS = 3 * 60 * 1000; // tras "Ahora no", no vuelve a preguntar en 3 min
+const ASK_TIMEOUT_MS = 25000;          // si nadie lo toca, se cierra solo
+let askSamples = null;
+let askCooldownUntil = 0;
+let askTimer = null;
+
+behavior.onUnknown = (samples) => {
+  if (performance.now() < askCooldownUntil || panelOpen || capturing || isAskOpen()) return;
+  askSamples = samples; // sigue llenándose mientras la cara esté delante
+  $('ask-name').value = '';
+  $('ask').classList.remove('hidden');
+  eyes.lift = 0.16; // sube los ojos para que el formulario no los tape
+  armAskTimeout();
+};
+
+function isAskOpen() {
+  return !$('ask').classList.contains('hidden');
+}
+
+function armAskTimeout() {
+  clearTimeout(askTimer);
+  askTimer = setTimeout(() => {
+    const input = $('ask-name');
+    if (document.activeElement === input || input.value.trim()) armAskTimeout();
+    else closeAsk();
+  }, ASK_TIMEOUT_MS);
+}
+
+function closeAsk() {
+  clearTimeout(askTimer);
+  $('ask').classList.add('hidden');
+  $('ask-name').blur();
+  eyes.lift = 0;
+  askSamples = null;
+}
+
+$('ask-name').addEventListener('input', armAskTimeout);
+
+$('ask-later').addEventListener('click', () => {
+  askCooldownUntil = performance.now() + ASK_COOLDOWN_MS;
+  closeAsk();
+});
+
+$('ask').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const name = $('ask-name').value.trim();
+  if (!name) {
+    $('ask-name').focus();
+    return;
+  }
+  let samples = (askSamples || []).slice();
+  closeAsk();
+  if (samples.length < 3) {
+    toast('Mira a la cámara un momento…', 4000);
+    samples = samples.concat(await captureSamples(3 - samples.length));
+  }
+  if (!samples.length) {
+    toast('No he podido verte bien. Prueba otra vez desde ⚙.', 5000);
+    return;
+  }
+  const known = !!people.findByName(name);
+  const person = people.addSamples(name, samples);
+  renderPeople();
+  behavior.setKnown(person, performance.now(), known ? `¡Hola otra vez, ${person.name}!` : `¡Encantado, ${person.name}!`);
+});
+
+// --- Aprender una cara desde el panel ---------------------------------------
+
+$('teach').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const name = $('teach-name').value.trim();
+  if (!name) return;
+  if (!recognizer.ready) {
+    toast('El reconocimiento aún no está listo', 3000);
+    return;
+  }
+  $('teach-name').blur();
+  toast('Mira a la cámara… 0/5', 15000);
+  const samples = await captureSamples(5, (n) => toast(`Mira a la cámara… ${n}/5`, 15000));
+  if (samples.length < 2) {
+    toast('No he podido verte bien. Acércate un poco y prueba otra vez.', 5000);
+    return;
+  }
+  const person = people.addSamples(name, samples);
+  $('teach-name').value = '';
+  renderPeople();
+  toast(`Aprendida la cara de ${person.name} (${person.samples.length} muestras)`, 3000);
+  behavior.setKnown(person, performance.now(), `¡Hola, ${person.name}!`);
+});
+
+function renderPeople() {
+  const ul = $('people-list');
+  ul.textContent = '';
+  if (!people.list.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'Todavía no conoce a nadie';
+    ul.appendChild(li);
+    return;
+  }
+  for (const person of people.list) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = person.name;
+    const count = document.createElement('small');
+    count.textContent = `${person.samples.length} muestras`;
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.textContent = 'Borrar';
+    let armed = null;
+    del.addEventListener('click', () => {
+      if (!armed) {
+        del.textContent = '¿Seguro?';
+        del.classList.add('confirm');
+        armed = setTimeout(() => {
+          armed = null;
+          del.textContent = 'Borrar';
+          del.classList.remove('confirm');
+        }, 3000);
+        return;
+      }
+      clearTimeout(armed);
+      people.remove(person.id);
+      if (behavior.identity.person && behavior.identity.person.id === person.id) {
+        behavior.identity.status = 'none';
+        behavior.identity.person = null;
+      }
+      renderPeople();
+    });
+    li.append(name, count, del);
+    ul.appendChild(li);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Panel de ajustes
 
 $('btn-panel').addEventListener('click', () => setPanel(true));
@@ -145,6 +344,7 @@ function setPanel(open) {
   panelOpen = open;
   $('panel').classList.toggle('hidden', !open);
   if (open) {
+    renderPeople();
     updateStatus();
     drawPreview();
   }
@@ -159,6 +359,7 @@ const CONTROLS = [
   { key: 'offsetY', type: 'number' },
   { key: 'detectHz', type: 'number' },
   { key: 'color', type: 'text' },
+  { key: 'recogThreshold', type: 'number' },
 ];
 
 function syncControls() {
@@ -214,6 +415,17 @@ function updateStatus() {
       ? `sí · ${Math.round(r.w * 100)}% del ancho · confianza ${Math.round(r.score * 100)}%`
       : 'no';
   $('st-mood').textContent = MOOD_LABELS[behavior.mood] || behavior.mood;
+
+  const id = behavior.identity;
+  const dist = id.distance != null && isFinite(id.distance) ? ` · distancia ${id.distance.toFixed(2)}` : '';
+  $('st-person').textContent =
+    id.status === 'known' && id.person ? `${id.person.name}${dist}`
+      : id.status === 'unknown' ? `desconocida${dist}`
+        : id.status === 'checking' ? 'comprobando…'
+          : '—';
+  $('recog-status').textContent = recognizer.ready
+    ? `Reconocimiento: ${status.recog} · ${Math.round(recognizer.ms)} ms por cara`
+    : `Reconocimiento: ${status.recog}`;
 }
 
 // Vista previa de la cámara con el recuadro de la cara (en espejo, como un selfie)
@@ -256,10 +468,11 @@ function toast(text, ms = 3000) {
 
 applySettings();
 syncControls();
+renderPeople();
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
 // Para depurar desde la consola de Chrome (chrome://inspect)
-window.mylooi = { eyes, behavior, tracker, settings };
+window.mylooi = { eyes, behavior, tracker, recognizer, people, settings };

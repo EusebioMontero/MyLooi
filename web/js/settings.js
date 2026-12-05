@@ -12,6 +12,7 @@ export const DEFAULTS = Object.freeze({
   detectHz: 6,        // detecciones por segundo (bájalo si los ojos van a tirones)
   glow: true,
   color: '#38e1ff',
+  recogThreshold: 0.5, // tolerancia al reconocer: más alto = acepta parecidos más lejanos
 });
 
 export function loadSettings() {

@@ -67,6 +67,9 @@ export class Eyes {
     this.bounceV = 0;
     this.time = 0;
     this.zzz = false;
+    this.caption = null; // { text, from, until }
+    this.lift = 0;       // subir los ojos (fracción de alto), p. ej. con el formulario abierto
+    this.liftCur = 0;
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -110,6 +113,12 @@ export class Eyes {
     this.bounceV -= 0.9 * strength;
   }
 
+  // Texto corto bajo los ojos, p. ej. "¡Hola, Eusebio!"
+  say(text, ms = 2500) {
+    const now = performance.now();
+    this.caption = { text, from: now, until: now + ms };
+  }
+
   update(dt, now) {
     this.time += dt;
 
@@ -143,6 +152,8 @@ export class Eyes {
       }
     }
 
+    this.liftCur += (this.lift - this.liftCur) * (1 - Math.exp(-dt * 6));
+
     // Rebote (muelle amortiguado)
     this.bounceV += (-140 * this.bounceY - 11 * this.bounceV) * dt;
     this.bounceY += this.bounceV * dt;
@@ -169,7 +180,7 @@ export class Eyes {
     const gx = this.gaze.x;
     const gy = this.gaze.y;
     const cx = W / 2 + gx * W * 0.14;
-    const cy = H / 2 + gy * H * 0.13 + this.bounceY * H;
+    const cy = H / 2 + gy * H * 0.13 + this.bounceY * H - this.liftCur * H;
     const open = this.openness();
 
     const centers = [];
@@ -194,6 +205,34 @@ export class Eyes {
     ctx.shadowColor = 'transparent';
 
     if (this.zzz) this.drawZzz(centers[1], baseW, baseH);
+    if (this.caption) this.drawCaption(baseH);
+  }
+
+  drawCaption(baseH) {
+    const { ctx, W, H, caption } = this;
+    const now = performance.now();
+    if (now >= caption.until) {
+      this.caption = null;
+      return;
+    }
+    const fadeIn = Math.min(1, (now - caption.from) / 250);
+    const fadeOut = Math.min(1, (caption.until - now) / 400);
+    ctx.save();
+    ctx.globalAlpha = Math.min(fadeIn, fadeOut);
+    ctx.fillStyle = this.color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    let size = Math.round(baseH * 0.2);
+    ctx.font = `600 ${size}px system-ui, sans-serif`;
+    // Que quepa en la pantalla aunque el nombre sea largo
+    const maxW = W * 0.9;
+    const width = ctx.measureText(caption.text).width;
+    if (width > maxW) {
+      size = Math.floor((size * maxW) / width);
+      ctx.font = `600 ${size}px system-ui, sans-serif`;
+    }
+    ctx.fillText(caption.text, W / 2, H - Math.max(size, H * 0.1));
+    ctx.restore();
   }
 
   drawEye(o, x, y, w, h, side, e) {

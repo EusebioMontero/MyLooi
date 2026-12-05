@@ -181,3 +181,78 @@ select, .buttons button, .secondary {
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .buttons button:active, .secondary:active { background: #26303b; }
 .secondary { margin-top: 14px; width: 100%; }
+
+/* Formulario "¿Cómo te llamas?" */
+.ask {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  width: min(420px, 92vw);
+  padding: 12px 14px 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(14, 17, 22, 0.94);
+  z-index: 25;
+  touch-action: manipulation;
+  text-align: center;
+}
+.ask p { margin: 0 0 10px; font-size: 16px; }
+.ask-row { display: flex; gap: 8px; }
+input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0b0d10;
+  color: var(--text);
+  font-size: 16px; /* 16 px evita el zoom automático al escribir */
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: manipulation;
+}
+input[type="text"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ask-row button {
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #001318;
+  font-weight: 600;
+  font-size: 15px;
+}
+.link {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* Lista de personas en el panel */
+.note { margin: 6px 0; color: var(--muted); font-size: 13px; }
+.people { list-style: none; margin: 8px 0; padding: 0; }
+.people li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.people li span { flex: 1; }
+.people li small { color: var(--muted); }
+.people li button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #1b2027;
+  color: var(--text);
+}
+.people li button.confirm { background: #5a1f24; border-color: #8a2d35; }
+.people .empty { color: var(--muted); border-bottom: 0; }
+#teach { margin-top: 8px; }

@@ -6,6 +6,7 @@ Robot de escritorio casero inspirado en [LOOI](https://looirobot.com): un móvil
 ## Estado
 
 - [x] **Fase 1 – Cara**: ojos animados que te siguen con la cámara frontal (`web/`)
+- [x] **Fase 1.5 – Personas**: reconoce quién eres y te saluda por tu nombre
 - [ ] **Fase 2 – Base**: ESP32 + motores N20 controlados por Bluetooth (BLE) desde la web (`firmware/`)
 - [ ] **Fase 3 – Seguimiento**: la base gira para tenerte siempre delante
 - [ ] **Fase 4 – Voz y LLM**: habla contigo y decide movimientos y emociones
@@ -27,7 +28,23 @@ hardware/   Piezas para imprimir en 3D y lista de componentes.
 
 La web se publica sola con GitHub Actions cada vez que haces `push` a `main` con cambios en `web/`.
 
-La primera vez descarga unos 10 MB (MediaPipe y el modelo de caras); después tira de caché.
+La primera vez descarga unos 18 MB (MediaPipe, el modelo de caras y el de reconocimiento);
+después tira de caché.
+
+## Reconocer personas
+
+1. Cuando ve una cara que no conoce, aparece abajo **«No te conozco. ¿Cómo te llamas?»**.
+2. Escribe tu nombre y pulsa **Guardar**. Mientras el formulario está abierto va guardando
+   muestras de tu cara, y te contesta «¡Encantado, …!».
+3. La próxima vez que te vea te dirá «¡Hola, …!».
+
+- **Ahora no** cierra el formulario y no vuelve a preguntar en 3 minutos. Si nadie lo toca, se cierra solo a los 25 s.
+- Si no te reconoce bien, vuelve a escribir **el mismo nombre**: añade muestras a esa persona
+  (guarda las 12 más recientes). También puedes hacerlo en **⚙ → Personas → Aprender cara**.
+- En **⚙ → Personas** ves la lista, puedes borrar a alguien (toca dos veces **Borrar**) y ajustar
+  la **Tolerancia**: más baja es más estricta (menos confusiones, pero a veces no te reconoce).
+- No guarda fotos: solo una «huella» de 128 números por muestra, en el navegador del móvil.
+  No se sube a ningún sitio.
 
 ## Ajustes
 
@@ -49,7 +66,9 @@ Los ajustes se guardan en el navegador.
 | Situación | Reacción |
 | --- | --- |
 | Te ve | Te sigue con la mirada |
-| Apareces tras un rato sin verte | Se sorprende y se alegra |
+| Apareces tras un rato sin verte | Se sorprende |
+| Te reconoce | Se alegra y te saluda por tu nombre |
+| No te conoce | Te pregunta cómo te llamas |
 | Te acercas mucho | Pone cara feliz |
 | Le tocas la pantalla | Da un saltito y se alegra |
 | No hay nadie | Mira alrededor de vez en cuando |
@@ -67,7 +86,7 @@ python3 -m http.server -d web 8000
 
 Para depurar en el propio móvil: activa la depuración USB, conéctalo al PC y abre
 `chrome://inspect` en el Chrome del ordenador. En la consola tienes `window.mylooi`
-con `eyes`, `behavior`, `tracker` y `settings`. Por ejemplo:
+con `eyes`, `behavior`, `tracker`, `recognizer`, `people` y `settings`. Por ejemplo:
 
 ```js
 mylooi.behavior.force('angry', performance.now(), 5000)
@@ -80,6 +99,8 @@ mylooi.behavior.force('angry', performance.now(), 5000)
 | `js/eyes.js` | Dibuja los ojos, las expresiones, el parpadeo y la mirada |
 | `js/behavior.js` | Decide expresión y hacia dónde mirar según lo que ve |
 | `js/tracker.js` | Cámara frontal y detección de caras con MediaPipe |
+| `js/recognizer.js` | Calcula la «huella» de una cara con face-api |
+| `js/people.js` | Personas conocidas, sus huellas y la comparación |
 | `js/settings.js` | Ajustes guardados en el navegador |
 | `js/main.js` | Arranque, bucle de animación y panel de ajustes |
 | `sw.js`, `manifest.webmanifest` | Para instalarla como app |
@@ -88,6 +109,11 @@ mylooi.behavior.force('angry', performance.now(), 5000)
 
 - **MediaPipe Tasks Vision 0.10.14** (fijada a propósito): funciona en el Chrome que se queda
   congelado en el Honor 8 (119 con Android 7, 138 con Android 8). Modelo: BlazeFace de corto alcance.
+- **face-api 1.7.15** (la versión mantenida por @vladmandic) para reconocer personas: detector
+  pequeño + 68 puntos + red de reconocimiento. Solo se ejecuta al aparecer una cara (cada 0,7 s
+  hasta saber quién es) y cada 15 s después, no en cada fotograma. Al cargar hace una pasada en
+  vacío para que el primer saludo no tarde.
+- La cámara se pide a 640×480: la detección no lo nota y el reconocimiento necesita más detalle.
 - Detección a 6 por segundo por defecto y dibujado a 30 fps como máximo, con la resolución
   limitada a 1,5× para no calentar el móvil.
 - La pantalla se mantiene encendida con la Wake Lock API mientras la web está abierta.
