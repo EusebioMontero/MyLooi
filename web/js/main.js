@@ -8,6 +8,7 @@ import { MoodReader, USER_MOODS } from './mood.js';
 import { ActionReader, ACTION_LABELS } from './actions.js';
 import { ObjectWatcher, reactionFor, withArticle, objectInfo } from './objects.js';
 import { MirrorMapper } from './mirror.js';
+import { WakeDetector, WakeListener, calibrate, bestSubset } from './wake.js';
 import { People } from './people.js';
 import { loadSettings, saveSettings, resetSettings } from './settings.js';
 import { PROVIDERS, isConfigured, listModels } from './ai.js';
@@ -71,6 +72,8 @@ function frame(now) {
   const dt = Math.min((now - (lastDraw || now)) / 1000, 0.1);
   lastDraw = now;
 
+  // Mientras el robot habla o comenta algo, no escucha su nombre (se oiría a sí mismo)
+  wakeDetector.muted = commenting || !!behavior.talk || now - behavior.lastSpeechAt < 2500;
   const focus = watcher.focusPoint(now);
   if (focus) behavior.lookAt(focus, now, 200); // sigue con la mirada el objeto que le enseñas
   behavior.update(dt, now);
@@ -106,6 +109,7 @@ async function start() {
     status.camera = 'no disponible';
     log.error(cameraErrorText(err));
     eyes.say('No puedo usar la cámara', 3000);
+    syncWakeListening(); // sin cámara también puedes llamarle
     return; // Sin cámara sigue funcionando: mira alrededor y se duerme
   }
 
@@ -120,6 +124,7 @@ async function start() {
   } catch (err) {
     status.vision = 'error';
     log.error(`No se pudo cargar la detección de caras. ¿Hay conexión a internet? (${err.message})`);
+    syncWakeListening();
     return;
   }
 
@@ -127,6 +132,7 @@ async function start() {
   perception.start();
   tunePerception();
   setInterval(tunePerception, 1000);
+  syncWakeListening();
 }
 
 async function loadRecognizer() {
@@ -525,6 +531,7 @@ function aiContext() {
     userMood: perception.face && fresh(perception.face.at) && moodReader.mood !== 'neutral' ? USER_MOODS[moodReader.mood] : null,
     userAction: actionReader.describe(now),
     objects: fresh(perception.objectsAt) ? watcher.describe(perception.objects) : [],
+    wakeWord: wakeStore.templates.length ? wakeStore.word : null,
   };
 }
 
@@ -547,6 +554,176 @@ function setMirror(on) {
 $('btn-mirror').addEventListener('click', () => {
   chirps.unlock();
   setMirror(!settings.mirror);
+});
+
+// ---------------------------------------------------------------------------
+// Llamarle por su nombre: escucha continua de la palabra clave ("looi")
+// sin internet (wake.js). Al oírla, escucha tu petición y la atiende la IA.
+
+const WAKE_KEY = 'mylooi.wake.v1';
+const wakeStore = loadWake(); // { word, templates }
+const wakeDetector = new WakeDetector();
+const wakeListener = new WakeListener(wakeDetector);
+let wakeTraining = false;
+let micBusy = false;       // el reconocimiento de voz de Chrome está usando el micrófono
+let wakeMicError = null;   // si no deja usar el micrófono, no se insiste
+let lastWakeCheck = null;  // { distance, match, at }
+
+function loadWake() {
+  try {
+    const d = JSON.parse(localStorage.getItem(WAKE_KEY));
+    if (d && typeof d.word === 'string') return { word: d.word || 'looi', templates: Array.isArray(d.templates) ? d.templates : [] };
+  } catch (err) {
+    // sin datos guardados
+  }
+  return { word: 'looi', templates: [] };
+}
+
+function saveWake() {
+  try {
+    localStorage.setItem(WAKE_KEY, JSON.stringify(wakeStore));
+  } catch (err) {
+    log.warn(`No se pudieron guardar las grabaciones de la palabra (${err.message})`);
+  }
+}
+
+function applyWake() {
+  const { threshold } = calibrate(wakeStore.templates, settings.wakeSensitivity);
+  wakeDetector.templates = wakeStore.templates;
+  wakeDetector.threshold = threshold;
+  updateWakeStatus();
+  syncWakeListening();
+}
+
+// Escucha solo si toca: activado y con grabaciones (o grabando), la app
+// delante y el micrófono libre
+function wantWake() {
+  return started && !document.hidden && !micBusy && !wakeMicError && (wakeTraining || (settings.wake && wakeStore.templates.length > 0));
+}
+
+async function syncWakeListening() {
+  if (wantWake()) {
+    if (wakeListener.running) return;
+    try {
+      await wakeListener.start();
+      log.info(`Escuchando «${wakeStore.word}»`);
+    } catch (err) {
+      wakeMicError = err.name === 'NotAllowedError' ? 'Permiso de micrófono denegado: actívalo en los ajustes del sitio.' : err.message;
+      log.error(`No puedo escuchar «${wakeStore.word}»: ${wakeMicError}`);
+    }
+  } else if (wakeListener.running && !wakeTraining) {
+    wakeListener.stop();
+  }
+  updateWakeStatus();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) wakeMicError = null; // al volver, lo intenta otra vez
+  syncWakeListening();
+});
+
+function updateWakeStatus() {
+  const el = $('wake-status');
+  if (!el || wakeTraining) return;
+  const n = wakeStore.templates.length;
+  const parts = [];
+  if (wakeMicError) parts.push(`Sin micrófono: ${wakeMicError}`);
+  else if (!n) parts.push(`Graba la palabra «${wakeStore.word}» para que te reconozca.`);
+  else if (!settings.wake) parts.push(`${n} grabaciones de «${wakeStore.word}». Escucha desactivada.`);
+  else parts.push(`${wakeListener.running ? 'Escuchando' : 'Preparado para escuchar'} «${wakeStore.word}» · ${n} grabaciones · umbral ${wakeDetector.threshold.toFixed(2)}`);
+  if (lastWakeCheck && performance.now() - lastWakeCheck.at < 60000) {
+    parts.push(`Último sonido: ${lastWakeCheck.distance.toFixed(2)} ${lastWakeCheck.match ? '(¡era la palabra!)' : '(no era la palabra)'}`);
+  }
+  el.textContent = parts.join(' · ');
+}
+
+wakeDetector.onCheck = ({ distance, match }) => {
+  lastWakeCheck = { distance, match, at: performance.now() };
+  if (panelOpen) updateWakeStatus();
+};
+
+wakeDetector.onWake = ({ distance }) => {
+  if (talking || commenting || wakeTraining || settings.mirror) return;
+  log.info(`He oído «${wakeStore.word}» (parecido ${distance.toFixed(2)}, umbral ${wakeDetector.threshold.toFixed(2)})`);
+  behavior.onWake(performance.now());
+  eyes.say('¿Sí?', 1200);
+  talk();
+};
+
+$('wake-word').value = wakeStore.word;
+$('wake-word').addEventListener('change', () => {
+  const word = $('wake-word').value.trim() || 'looi';
+  $('wake-word').value = word;
+  if (word === wakeStore.word) return;
+  // Las grabaciones eran de la palabra anterior
+  wakeStore.word = word;
+  wakeStore.templates = [];
+  saveWake();
+  log.info(`Nueva palabra para llamarle: «${word}». Grábala para que la reconozca.`);
+  applyWake();
+});
+
+$('wake-clear').addEventListener('click', () => {
+  wakeStore.templates = [];
+  saveWake();
+  lastWakeCheck = null;
+  applyWake();
+  log.info('Grabaciones de la palabra borradas');
+});
+
+$('wake-train').addEventListener('click', async () => {
+  if (wakeTraining) return;
+  chirps.unlock();
+  const word = $('wake-word').value.trim() || 'looi';
+  wakeStore.word = word;
+  wakeMicError = null;
+  wakeTraining = true;
+  const status = $('wake-status');
+  const btn = $('wake-train');
+  btn.disabled = true;
+  const samples = [];
+  try {
+    await syncWakeListening();
+    if (!wakeListener.running) throw new Error(wakeMicError || 'no se pudo abrir el micrófono');
+    await sleep(1200); // que aprenda el ruido de fondo
+    // 3 grabaciones; si no se parecen entre sí, hasta 2 más y se queda con las 3 mejores
+    let picked = [];
+    let spread = Infinity;
+    for (let i = 1; i <= 5; i++) {
+      const total = i <= 3 ? 3 : i;
+      status.textContent = i <= 3 ? `Di «${word}» (${i} de 3)…` : `Una vez más, por favor: «${word}»…`;
+      eyes.say(i <= 3 ? `Di «${word}» (${i}/${total})` : `Otra vez: «${word}»`, 8000);
+      const t = await Promise.race([wakeDetector.record(), sleep(8000).then(() => null)]);
+      if (!t) {
+        wakeDetector.cancelRecording();
+        throw new Error('no te he oído; acércate un poco y prueba otra vez');
+      }
+      samples.push(t);
+      if (samples.length >= 3) ({ picked, spread } = bestSubset(samples, 3));
+      const done = samples.length >= 3 && (spread <= 0.15 || samples.length === 5);
+      // Sin pitidos: el micrófono los oiría como si fuera tu voz
+      eyes.say(done ? '¡Aprendida!' : '¡Bien! Otra vez…', 1500);
+      await sleep(700);
+      if (done) break;
+    }
+    wakeStore.templates = picked;
+    saveWake();
+    const { threshold } = calibrate(picked, settings.wakeSensitivity);
+    log.info(`Palabra «${word}» aprendida con ${samples.length} grabaciones (diferencia entre las 3 mejores ${spread.toFixed(2)}, umbral ${threshold.toFixed(2)})`);
+    if (spread > 0.2) log.warn('Las tres grabaciones se parecen poco: si no te reconoce bien, repítelas en un sitio tranquilo.');
+    settings.wake = true;
+    saveSettings(settings);
+    syncControls();
+    behavior.sequence([['happy', 1500]], performance.now());
+  } catch (err) {
+    log.warn(`No se pudo grabar la palabra: ${err.message}`);
+    status.textContent = `No se pudo grabar: ${err.message}.`;
+    eyes.say('No te he oído bien', 1800);
+  } finally {
+    wakeTraining = false;
+    btn.disabled = false;
+    applyWake();
+  }
 });
 
 // --- Aprender una cara desde el panel ---------------------------------------
@@ -670,6 +847,12 @@ async function talk(typed) {
   }
   talking = true;
   $('btn-talk').classList.add('active');
+  // El reconocimiento de voz de Chrome necesita el micrófono para él solo
+  micBusy = true;
+  if (wakeListener.running) {
+    wakeListener.stop();
+    await sleep(300);
+  }
   try {
     let text = (typed || '').trim();
     if (!text) {
@@ -705,6 +888,8 @@ async function talk(typed) {
     behavior.setTalk(null, null, performance.now());
     talking = false;
     $('btn-talk').classList.remove('active');
+    micBusy = false;
+    syncWakeListening();
   }
 }
 
@@ -1006,6 +1191,8 @@ const CONTROLS = [
   { key: 'objects', type: 'bool' },
   { key: 'aiComments', type: 'bool' },
   { key: 'mirror', type: 'bool' },
+  { key: 'wake', type: 'bool' },
+  { key: 'wakeSensitivity', type: 'number' },
 ];
 
 function syncControls() {
@@ -1102,6 +1289,7 @@ function applySettings() {
   }
   if (!settings.objects) watcher.reset();
   tunePerception();
+  applyWake();
 }
 
 function updateStatus() {
@@ -1224,4 +1412,5 @@ if ('serviceWorker' in navigator) {
 window.mylooi = {
   eyes, behavior, tracker, recognizer, people, settings, aiConfig, voice, chirps, conversation, talk, log,
   perception, moodReader, actionReader, watcher, mirrorMapper, setMirror,
+  wakeDetector, wakeListener, wakeStore,
 };

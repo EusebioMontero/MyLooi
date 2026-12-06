@@ -11,6 +11,8 @@ Robot de escritorio casero inspirado en [LOOI](https://looirobot.com): un móvil
   (Claude, OpenAI, Gemini o cualquier API compatible con OpenAI)
 - [x] **Visión**: reconoce tu ánimo y lo que haces (comer, beber, bostezar, saludar…), los objetos
   que le enseñas (los sigue con la mirada y los comenta) y tiene **modo espejo**
+- [x] **Llamarle por su nombre**: escucha siempre la palabra «looi» (o la que elijas), sin
+  internet, y atiende con la IA lo que le pidas después
 - [ ] **Hardware** (al final):
   - Base: ESP32 + motores N20 controlados por Bluetooth (BLE) desde la web (`firmware/`)
   - Seguimiento: la base gira para tenerte siempre delante
@@ -176,6 +178,38 @@ cara como un reflejo: parpadeos y guiños de cada ojo, sonrisa (ojos en arco), c
 de pena, ojos muy abiertos y el giro de la cabeza. Además aparece una **boca** que copia la tuya:
 abierta, sonriendo o con morritos. Mientras está activo no hace nada más (ni pregunta nombres).
 
+## Llamarle por su nombre («looi»)
+
+Mientras MyLooi está en pantalla, escucha sin parar una palabra para llamarle. Al oírla se
+espabila, saca la oreja y escucha lo que le pidas; la respuesta la da la IA, como con el botón del
+micrófono.
+
+1. En **⚙ → Llamarle por su nombre**, escribe la palabra (por defecto, «looi»; vale cualquiera,
+   también dos palabras como «oye robot»).
+2. Pulsa **Enseñarle la palabra** y dila 3 veces, como la dirás normalmente. Si las grabaciones no
+   se parecen entre sí, te pide una o dos más y se queda con las 3 mejores.
+3. Di «looi», **espera a que salga la oreja** y pide lo que quieras: «cuéntame un chiste».
+
+En el mismo panel ves lo que se ha parecido el último sonido a tu palabra y el umbral. Si salta
+sin llamarle, baja la **Sensibilidad**; si no te oye, súbela o vuelve a grabar.
+
+Cómo funciona (`wake.js`): no usa ningún modelo ni internet. Separa los trozos en los que alguien
+habla (por la energía del sonido frente al ruido de fondo), resume cada 10 ms el timbre del sonido
+con 12 coeficientes **MFCC** y compara el principio de cada trozo con tus grabaciones con **DTW**,
+que tolera que lo digas más rápido o más despacio (la misma idea que Raven, el detector de
+Rhasspy). El umbral sale de lo que se parecen tus grabaciones entre sí. La petición de después la
+entiende el reconocimiento de voz de Chrome, que es más preciso: por eso, al oír la palabra, suelta
+el micrófono un momento (en Android solo puede usarlo uno a la vez).
+
+Por qué no el reconocimiento de voz de Chrome todo el rato: en Android pita cada vez que empieza a
+escuchar y se corta a los pocos segundos de silencio. Y un reconocedor de español sin conexión
+(Vosk) pesa 34 MB y no conoce palabras inventadas como «looi».
+
+**Con la app cerrada o en segundo plano** no puede: una web no puede usar el micrófono ni ponerse
+delante cuando no está en pantalla. Para eso haría falta una app Android pequeña que cargue esta
+misma web desde GitHub Pages (así los cambios se seguirían viendo al momento) y que tenga un
+servicio que escuche la palabra y abra la app.
+
 ## Cómo se comporta
 
 | Situación | Reacción |
@@ -245,6 +279,9 @@ Pruebas del comportamiento (sin navegador, con Node 18 o superior):
 node --test tests/*.test.mjs
 ```
 
+Los audios de `tests/audio/` son voces sintéticas hechas con `espeak-ng`: tres «looi» que hacen de
+grabaciones, otras formas de decirlo que debe reconocer (`si_*`) y palabras que no (`no_*`).
+
 ### Archivos de la web
 
 | Archivo | Qué hace |
@@ -259,6 +296,7 @@ node --test tests/*.test.mjs
 | `js/actions.js` | Lo que haces: comer, beber, móvil, leer, bostezar, gestos, besos, guiños |
 | `js/objects.js` | Nombres de los objetos en español, frases y el vigilante que sigue lo nuevo |
 | `js/mirror.js` | Modo espejo: de tus rasgos a los ojos y la boca del robot |
+| `js/wake.js` | Palabra para llamarle: MFCC, detector de voz, DTW y micrófono |
 | `js/recognizer.js` | Calcula la «huella» de una cara con face-api |
 | `js/people.js` | Personas conocidas, sus huellas, su foto y la comparación |
 | `js/snapshot.js` | Foto de la cara (recorte cuadrado en espejo) para el formulario y los avatares |

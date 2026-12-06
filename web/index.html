@@ -199,6 +199,24 @@
     </section>
 
     <section>
+      <h3>Llamarle por su nombre</h3>
+      <label class="row"><span>Escuchar siempre</span><input type="checkbox" id="set-wake"></label>
+      <label class="col"><span>Palabra para llamarle</span>
+        <input type="text" id="wake-word" maxlength="24" placeholder="looi" autocomplete="off" autocapitalize="none"></label>
+      <div class="buttons">
+        <button type="button" id="wake-train">Enseñarle la palabra</button>
+        <button type="button" id="wake-clear">Borrar grabaciones</button>
+      </div>
+      <p class="note" id="wake-status">—</p>
+      <label class="col"><span>Sensibilidad <output id="out-wakeSensitivity"></output></span>
+        <input type="range" id="set-wakeSensitivity" min="0.7" max="1.4" step="0.05"></label>
+      <p class="note">Graba la palabra 3 veces (en un sitio tranquilo y como la dirás normalmente). Luego di
+        «looi», espera a que salga la oreja y pide lo que quieras: lo atiende la IA. Funciona sin internet
+        y solo mientras MyLooi está en pantalla. Si salta sin llamarle, baja la sensibilidad; si no te
+        oye, súbela o vuelve a grabar.</p>
+    </section>
+
+    <section>
       <h3>Sonido</h3>
       <label class="col"><span>Volumen <output id="out-volume"></output></span>
         <input type="range" id="set-volume" min="0" max="1" step="0.05"></label>

@@ -310,6 +310,15 @@ export class Behavior {
     this.look = { x: point.x, y: point.y, until: now + ms };
   }
 
+  // Le has llamado por su nombre ("looi"): se espabila y te mira
+  onWake(now) {
+    const asleep = this.mood === 'sleeping' || this.mood === 'sleepy' || this.mood === 'bored';
+    this.lastActivityAt = now;
+    this.busyUntil = now + 1500;
+    this.sequence(asleep ? [['surprised', 500], ['curious', 1500]] : [['surprised', 300], ['curious', 1500]], now);
+    this.eyes.bounce(0.6);
+  }
+
   // Comentario sobre un objeto: { say, expression, gesture }
   react(reply, now) {
     if (this.talk || this.mirrorActive(now)) return;

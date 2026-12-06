@@ -16,11 +16,13 @@ export const DEFAULTS = Object.freeze({
   color: '#38e1ff',
   volume: 0.8,         // volumen de los silbidos
   sfx: true,           // pitidos en las reacciones (saludar, toques, sustos…)
-  recogThreshold: 0.5,
+  recogThreshold: 0.5, // tolerancia al reconocer: más alto = acepta parecidos más lejanos
   see: true,        // reconocer tu ánimo y lo que haces
   objects: true,    // reconocer objetos y comentarlos
   aiComments: true, // comentar los objetos con la IA (si está configurada)
-  mirror: false,    // modo espejo, // tolerancia al reconocer: más alto = acepta parecidos más lejanos
+  mirror: false,    // modo espejo
+  wake: true,       // escuchar siempre la palabra para llamarle
+  wakeSensitivity: 1, // más alto = le llama más fácilmente (y también se confunde más)
 });
 
 export function loadSettings() {

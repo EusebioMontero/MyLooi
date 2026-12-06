@@ -45,7 +45,7 @@ const GESTURE_HINTS = {
 
 export const TALK_GESTURES = Object.keys(GESTURE_HINTS);
 
-export function buildSystemPrompt({ personality, personName, faceVisible, userMood, userAction, objects = [], now = new Date() }) {
+export function buildSystemPrompt({ personality, personName, faceVisible, userMood, userAction, objects = [], wakeWord, now = new Date() }) {
   const who = personName
     ? `Ahora mismo tienes delante a ${personName}.`
     : faceVisible
@@ -65,6 +65,7 @@ export function buildSystemPrompt({ personality, personName, faceVisible, userMo
     'Pueden hablarte niños, así que usa siempre un lenguaje adecuado para ellos.',
     'Tu voz es sintética: no uses emojis, listas ni símbolos raros.',
     personality ? `Tu personalidad: ${personality}` : '',
+    wakeWord ? `Te llaman diciendo «${wakeWord}».` : '',
     `${who} Es ${when}.`,
     seen ? `Lo que ves con tu cámara: ${seen} Puedes mencionarlo si viene a cuento, sin insistir.` : '',
     'Si el mensaje va entre corchetes, no te lo dice nadie: es algo que acabas de ver, coméntalo.',
