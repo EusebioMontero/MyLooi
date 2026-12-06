@@ -61,7 +61,8 @@ export function captureErrors(log) {
     const original = console[level].bind(console);
     console[level] = (...args) => {
       original(...args);
-      log.add(level, args.map(describe).join(' '));
+      const text = args.map(describe).join(' ');
+      if (!isNoise(text)) log.add(level, text);
     };
   }
   window.addEventListener('error', (event) => {
@@ -70,6 +71,12 @@ export function captureErrors(log) {
   window.addEventListener('unhandledrejection', (event) => {
     log.error(`Promesa sin capturar: ${describe(event.reason)}`);
   });
+}
+
+// Mensajes internos de MediaPipe/TensorFlow que no son errores de verdad
+// ("INFO: Created TensorFlow Lite XNNPACK delegate…", "W1206 12:00:00 gl_context.cc…")
+export function isNoise(text) {
+  return /^INFO: /.test(text) || /^[IW]\d{4} \d\d:\d\d:\d\d/.test(text);
 }
 
 function describe(value) {

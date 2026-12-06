@@ -1,11 +1,11 @@
 // Cámara frontal + detección de caras con MediaPipe (modelo BlazeFace).
 //
-// La librería y el modelo se descargan de internet la primera vez.
-// Uso una versión fija de MediaPipe de 2024, que funciona en navegadores
-// algo antiguos como el Chrome que se queda en el Honor 8.
+// La librería y el modelo se descargan de internet la primera vez
+// (ver vision.js).
 
-export const VISION_VERSION = '0.10.14';
-const VISION_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VISION_VERSION}`;
+import { createTask, VISION_VERSION } from './vision.js';
+
+export { VISION_VERSION };
 const MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
 
@@ -52,22 +52,13 @@ export class FaceTracker {
   }
 
   async loadModel() {
-    const vision = await import(`${VISION_BASE}/vision_bundle.mjs`);
-    const fileset = await vision.FilesetResolver.forVisionTasks(`${VISION_BASE}/wasm`);
-    const create = (delegate) =>
-      vision.FaceDetector.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: MODEL_URL, delegate },
-        runningMode: 'VIDEO',
-        minDetectionConfidence: 0.5,
-      });
-    try {
-      this.detector = await create('GPU');
-      this.stats.delegate = 'GPU';
-    } catch (err) {
-      console.warn('[tracker] GPU no disponible, uso CPU', err);
-      this.detector = await create('CPU');
-      this.stats.delegate = 'CPU';
-    }
+    const { task, delegate } = await createTask('FaceDetector', {
+      baseOptions: { modelAssetPath: MODEL_URL },
+      runningMode: 'VIDEO',
+      minDetectionConfidence: 0.5,
+    });
+    this.detector = task;
+    this.stats.delegate = delegate;
   }
 
   start(hz) {

@@ -6,11 +6,12 @@
 // (corazón o espiral). Los ojos pasan de una expresión a otra de forma suave,
 // parpadean solos y miran hacia donde les digas con setGaze(x, y) (-1..1).
 
-const BASE = { sx: 1, sy: 1, top: 0, tilt: 0, bottom: 0, low: 0, round: 0.3, shake: 0, hop: 0 };
+const BASE = { sx: 1, sy: 1, top: 0, tilt: 0, bottom: 0, low: 0, round: 0.3, shake: 0, hop: 0, open: 1 };
 
 // top: párpado superior (0 = nada, 1 = cerrado). tilt: inclinación del párpado
 // (+ enfadado, - triste). bottom: párpado inferior curvo (ojos en arco).
 // low: párpado inferior recto (ojos entornados). shake: temblor. hop: saltitos.
+// open: cuánto está abierto el ojo (lo usa el modo espejo para copiar parpadeos).
 // shape: 'heart' | 'spiral'.
 const EXPRESSIONS = {
   neutral:    {},
@@ -42,7 +43,7 @@ function targetFor(name, side) {
   return { ...BASE, ...common, ...(side < 0 ? l : r) };
 }
 
-import { drawProps, PROP_DURATIONS } from './props.js';
+import { drawProps, drawMouth, PROP_DURATIONS } from './props.js';
 
 const MAX_DPR = 1.5; // más resolución no se nota y gasta batería
 
@@ -127,6 +128,9 @@ export class Eyes {
     this.props = new Map(); // objetos que acompañan a los ojos (boca, oreja, "?"…)
     this.lift = 0;       // subir los ojos (fracción de alto), p. ej. con el formulario abierto
     this.liftCur = 0;
+    this.custom = null;  // modo espejo: { l, r } con los parámetros de cada ojo
+    this.mouth = null;   // modo espejo: { open, smile, pucker } (null = sin boca)
+    this.mouthCur = null;
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -163,6 +167,20 @@ export class Eyes {
       this.pendingShape = shape;
       this.blink(true);
     }
+  }
+
+  // Modo espejo: parámetros de cada ojo puestos desde fuera ({ l, r } o null)
+  setCustom(params) {
+    this.custom = params;
+    if (params && this.shape) {
+      this.pendingShape = null; // sin corazones ni espirales
+      this.blink(true);
+    }
+  }
+
+  setMouth(mouth) {
+    this.mouth = mouth;
+    if (!mouth) this.mouthCur = null;
   }
 
   setColor(color) {
@@ -218,10 +236,16 @@ export class Eyes {
     }
 
     // Expresión: interpolamos cada parámetro de cada ojo
-    const ke = 1 - Math.exp(-dt * this.exprSpeed);
+    // (en modo espejo, más rápido: tiene que seguir tus parpadeos)
+    const ke = 1 - Math.exp(-dt * (this.custom ? 22 : this.exprSpeed));
     for (const [eye, side] of [[this.eyeL, -1], [this.eyeR, 1]]) {
-      const target = targetFor(this.exprName, side);
+      const target = this.custom ? { ...BASE, ...this.custom[side < 0 ? 'l' : 'r'] } : targetFor(this.exprName, side);
       for (const key in target) eye[key] += (target[key] - eye[key]) * ke;
+    }
+    if (this.mouth) {
+      if (!this.mouthCur) this.mouthCur = { ...this.mouth };
+      const km = 1 - Math.exp(-dt * 18);
+      for (const key in this.mouth) this.mouthCur[key] += (this.mouth[key] - this.mouthCur[key]) * km;
     }
 
     // Parpadeo automático
@@ -305,7 +329,7 @@ export class Eyes {
       const ey = R * Math.cos(a) * Math.sin(pitch) * persp;
 
       const w = baseW * e.sx * fore * persp * breathe * stretch;
-      const h = baseH * e.sy * persp * Math.cos(pitch) * breathe * squash * open;
+      const h = baseH * e.sy * persp * Math.cos(pitch) * breathe * squash * open * clamp(e.open, 0.04, 1.2);
       // Temblor (asustado) y saltitos (emocionado)
       const shakeX = e.shake * baseW * 0.05 * Math.sin(t * 47 + side * 1.7);
       const shakeY = e.shake * baseH * 0.025 * Math.sin(t * 59 + side);
@@ -317,10 +341,11 @@ export class Eyes {
     }
 
     // Objetos (boca, oreja, nariz, símbolos…) en el mismo lienzo, para que brillen igual
-    if (this.props.size) {
+    if (this.props.size || this.mouthCur) {
       const [l, r] = centers;
       const L = { left: l, right: r, cx: (l.x + r.x) / 2, cy: (l.y + r.y) / 2, bw: baseW, bh: baseH, W, H, color: this.color };
-      drawProps(o, this.props, L, performance.now());
+      if (this.props.size) drawProps(o, this.props, L, performance.now());
+      if (this.mouthCur) drawMouth(o, L, this.mouthCur);
     }
 
     ctx.fillStyle = '#000';
@@ -487,7 +512,10 @@ export class Eyes {
       ctx.font = font(size);
     }
     const lineH = size * 1.2;
-    const bottom = H - Math.max(size * 0.8, H * 0.06);
+    // Con los ojos subidos (formulario abierto abajo), el subtítulo va arriba
+    const bottom = this.liftCur > 0.05
+      ? Math.max(size * 0.8, H * 0.05) + (lines.length - 1) * lineH + size * 0.5
+      : H - Math.max(size * 0.8, H * 0.06);
     lines.forEach((line, i) => {
       ctx.fillText(line, W / 2, bottom - (lines.length - 1 - i) * lineH);
     });

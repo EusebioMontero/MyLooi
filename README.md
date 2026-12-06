@@ -9,6 +9,8 @@ Robot de escritorio casero inspirado en [LOOI](https://looirobot.com): un móvil
 - [x] **Personas**: reconoce quién eres y te saluda por tu nombre
 - [x] **IA**: habla contigo por voz y elige la expresión de cada respuesta. Proveedor configurable
   (Claude, OpenAI, Gemini o cualquier API compatible con OpenAI)
+- [x] **Visión**: reconoce tu ánimo y lo que haces (comer, beber, bostezar, saludar…), los objetos
+  que le enseñas (los sigue con la mirada y los comenta) y tiene **modo espejo**
 - [ ] **Hardware** (al final):
   - Base: ESP32 + motores N20 controlados por Bluetooth (BLE) desde la web (`firmware/`)
   - Seguimiento: la base gira para tenerte siempre delante
@@ -115,6 +117,65 @@ de la cara detectada, las detecciones por segundo y el ánimo del robot.
 
 Los ajustes se guardan en el navegador.
 
+## Visión: tu ánimo, lo que haces, objetos y modo espejo
+
+Además del detector de caras, usa tres modelos de MediaPipe que se descargan la primera vez
+(unos 17 MB, luego quedan guardados en el móvil). Todo se analiza en el propio móvil: no se
+envía ninguna imagen a ningún sitio. Se activan y desactivan en **⚙ → Visión**.
+
+| Modelo | Qué ve | Para qué |
+| --- | --- | --- |
+| Face Landmarker | 478 puntos de la cara y 52 rasgos (sonrisa, cejas, ojos cerrados, boca abierta, morritos…) | Tu ánimo, comer, bostezos, besos, guiños y el modo espejo |
+| Gesture Recognizer | 21 puntos por mano y su gesto | Saludos y 👍 👎 ✌️ 🤟 ☝️ ✊ |
+| Object Detector (EfficientDet-Lite0) | 80 tipos de objetos | Comentar lo que le enseñas, comer y beber, móvil, libros |
+
+### Tu ánimo
+
+Distingue **contento, triste, enfadado, sorprendido y con cara de asco**. Aprende cómo es tu cara
+en reposo (hay quien tiene las cejas algo bajas sin estar enfadado) y un gesto tiene que
+mantenerse un momento para contar. Lo que sientes se le contagia un poco y reacciona:
+
+| Tu ánimo | Reacción |
+| --- | --- |
+| Contento | Se alegra; a veces dice «¡Qué sonrisa!» |
+| Triste | «¿Estás bien?» y luego te anima con corazones: «¡Ánimo! Aquí estoy yo.» |
+| Enfadado | Se asusta: «¡Uy! ¿Qué he hecho?» |
+| Sorprendido | «¿Qué pasa?» |
+| Con cara de asco | Olfatea: «¿Huele raro?» |
+
+### Lo que haces
+
+| Acción | Cómo lo sabe | Reacción |
+| --- | --- | --- |
+| Comer | Comida o cubiertos junto a la boca, o la mano en la boca, y masticar | Lo huele y dice «¡Mmm, una manzana! ¿Me das?» o «¡Que aproveche!» |
+| Beber | Taza, vaso o botella junto a la boca | «¡Salud!» |
+| Mirar el móvil | Ve un móvil | Desconfía; si sigues 15 s: «Ejem… ¿me haces caso?» |
+| Hablar por teléfono | Móvil junto a la oreja | Se calla (sin pitidos) y escucha: «Shhh…» |
+| Leer | Ve un libro | «¿Qué lees?» |
+| Bostezar | Boca muy abierta un rato, sin masticar | Se le pega: «Uaaah… ¡Me lo has pegado!» |
+| Saludar | Mano abierta levantada | Te saluda (con tu nombre si te conoce) |
+| 👍 / 👎 / ✌️ / 🤟 / ☝️ / ✊ | Gesto de la mano | Se emociona / se apena / «¡Victoria!» / «¡Yo también te quiero!» / mira arriba / «¡Choca ese puño!» |
+| Lanzar un beso | Morritos | Te devuelve el beso |
+| Guiñar un ojo | Un ojo cerrado y el otro abierto | Te guiña |
+
+### Objetos
+
+Enséñale algo y lo **mira**, lo **sigue con la mirada** mientras lo mueves y **dice algo**: con
+la IA si está configurada (como mucho un comentario cada 20 s) o con frases propias según el tipo
+(comida, bebida, animales, juguetes, aparatos, cosas peligrosas como tijeras o cuchillos…). Lo que
+ya estaba a la vista al arrancar es «decorado» y no lo comenta, ni tampoco personas, sillas, mesas,
+plantas o la tele. Un objeto vuelve a ser nuevo si pasa 45 s sin verlo.
+
+La IA también sabe lo que ve (tu ánimo, lo que haces y los objetos cercanos, como texto) y puede
+mencionarlo en la conversación.
+
+### Modo espejo
+
+Con el **botón del espejo** (abajo a la izquierda) o en **⚙ → Visión**, los ojos copian tu
+cara como un reflejo: parpadeos y guiños de cada ojo, sonrisa (ojos en arco), ceño fruncido, cara
+de pena, ojos muy abiertos y el giro de la cabeza. Además aparece una **boca** que copia la tuya:
+abierta, sonriendo o con morritos. Mientras está activo no hace nada más (ni pregunta nombres).
+
 ## Cómo se comporta
 
 | Situación | Reacción |
@@ -192,6 +253,12 @@ node --test tests/*.test.mjs
 | `js/props.js` | Objetos de los gestos: boca, oreja, nariz, bocadillo, lágrimas, notas… |
 | `js/behavior.js` | Decide expresión y hacia dónde mirar según lo que ve |
 | `js/tracker.js` | Cámara frontal y detección de caras con MediaPipe |
+| `js/vision.js` | Carga compartida de MediaPipe (librería y motor WASM) |
+| `js/perception.js` | Rasgos de la cara, manos y objetos con MediaPipe, por turnos |
+| `js/mood.js` | Tu ánimo a partir de los rasgos de la cara |
+| `js/actions.js` | Lo que haces: comer, beber, móvil, leer, bostezar, gestos, besos, guiños |
+| `js/objects.js` | Nombres de los objetos en español, frases y el vigilante que sigue lo nuevo |
+| `js/mirror.js` | Modo espejo: de tus rasgos a los ojos y la boca del robot |
 | `js/recognizer.js` | Calcula la «huella» de una cara con face-api |
 | `js/people.js` | Personas conocidas, sus huellas, su foto y la comparación |
 | `js/snapshot.js` | Foto de la cara (recorte cuadrado en espejo) para el formulario y los avatares |
@@ -222,3 +289,12 @@ node --test tests/*.test.mjs
 - Detección a 6 por segundo por defecto y dibujado a 30 fps como máximo, con la resolución
   limitada a 1,5× para no calentar el móvil.
 - La pantalla se mantiene encendida con la Wake Lock API mientras la web está abierta.
+- **Visión** (`perception.js`): los tres modelos se turnan en el hilo principal y, tras cada uno,
+  descansan algo más de lo que han tardado (como mucho ~45 % del tiempo), así que en un móvil lento
+  van solos más despacio en vez de trabar la animación. Por defecto: cara 4 veces por segundo,
+  manos 3 y objetos 1 (4 mientras sigue un objeto); en modo espejo, solo la cara, hasta 12. Sin
+  nadie delante o dormido, descansan. Cara y manos usan la GPU; objetos, el modelo int8 en CPU.
+- Los rasgos de MediaPipe van nombrados desde la persona (`eyeBlinkRight` = su ojo derecho). Lo
+  comprobé tapando un ojo en una foto: en la imagen sin espejo, su ojo derecho sale a la izquierda.
+- El service worker guarda las librerías y modelos (versión fija) y los sirve desde el móvil;
+  los archivos de la web siempre se piden primero a la red.

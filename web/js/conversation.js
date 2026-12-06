@@ -45,12 +45,18 @@ const GESTURE_HINTS = {
 
 export const TALK_GESTURES = Object.keys(GESTURE_HINTS);
 
-export function buildSystemPrompt({ personality, personName, faceVisible, now = new Date() }) {
+export function buildSystemPrompt({ personality, personName, faceVisible, userMood, userAction, objects = [], now = new Date() }) {
   const who = personName
     ? `Ahora mismo tienes delante a ${personName}.`
     : faceVisible
       ? 'Ahora mismo tienes delante a una persona que no conoces.'
       : 'Ahora mismo no ves a nadie delante.';
+  // Lo que ve con la cámara (mood.js, actions.js, objects.js)
+  const seen = [
+    userMood ? `Parece ${userMood}.` : '',
+    userAction ? `Ahora está ${userAction}.` : '',
+    objects.length ? `Ves cerca: ${objects.join(', ')}.` : '',
+  ].filter(Boolean).join(' ');
   const when = now.toLocaleString('es-ES', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
   const expressions = TALK_EXPRESSIONS.map((e) => `${e} (${EXPRESSION_HINTS[e]})`).join(', ');
   return [
@@ -60,6 +66,8 @@ export function buildSystemPrompt({ personality, personName, faceVisible, now = 
     'Tu voz es sintética: no uses emojis, listas ni símbolos raros.',
     personality ? `Tu personalidad: ${personality}` : '',
     `${who} Es ${when}.`,
+    seen ? `Lo que ves con tu cámara: ${seen} Puedes mencionarlo si viene a cuento, sin insistir.` : '',
+    'Si el mensaje va entre corchetes, no te lo dice nadie: es algo que acabas de ver, coméntalo.',
     'Responde SIEMPRE y SOLO con un objeto JSON, sin nada más:',
     '{"decir": "lo que vas a decir en voz alta", "expresion": "una de la lista"}',
     `Expresiones posibles: ${expressions}.`,

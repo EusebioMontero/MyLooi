@@ -83,6 +83,7 @@ export const MOOD_LABELS = {
   sleepy: 'con sueño',
   sleeping: 'dormido',
   dizzy: 'mareado',
+  mirror: 'en modo espejo',
 };
 
 const newIdentity = () => ({
@@ -139,6 +140,194 @@ export class Behavior {
     this.jitter = { x: 0, y: 0 };
     this.nextJitterAt = now;
     this.nextQuirkAt = now + rand(8000, 15000);
+
+    // Lo que ve de ti (percepción): ánimo, acciones, objetos y modo espejo
+    this.userMood = 'neutral';
+    this.mirrorOn = false;
+    this.mirror = null;         // { params, at } con lo último que copiar
+    this.look = null;           // { x, y, until }: objeto al que mirar (coordenadas de la cámara)
+    this.lastSpeechAt = -Infinity;
+    this.reactedAt = {};        // cuándo reaccionó a cada cosa, para no repetirse
+    this.busyUntil = 0;         // reaccionando: no empieza otra reacción
+    this.quietUntil = 0;        // hablando por teléfono: sin pitidos
+    this.later = [];            // [{ at, fn }] cosas que hacer dentro de un rato
+    this.onSpeak = null;        // callback(texto, expresión) para que suene la frase
+    this.currentAction = null;  // lo que estás haciendo ahora (actions.js)
+  }
+
+  // ---------------------------------------------------------------------
+  // Lo que ve de ti: ánimo, acciones, objetos y modo espejo
+
+  // Dice una frase corta (subtítulo + pitidos)
+  speak(text, expr, now) {
+    this.eyes.say(text, Math.min(4500, 1400 + text.length * 70));
+    this.lastSpeechAt = now;
+    this.lastActivityAt = now;
+    if (this.onSpeak && now >= this.quietUntil) this.onSpeak(text, expr);
+  }
+
+  // ¿Puede reaccionar ahora? (no está hablando con la IA, ni en otra reacción,
+  // ni en modo espejo, y no ha reaccionado a lo mismo hace poco)
+  canReact(key, now, cooldown) {
+    if (this.talk || this.mirrorActive(now) || now < this.busyUntil) return false;
+    if (now - (this.reactedAt[key] ?? -Infinity) < cooldown) return false;
+    this.reactedAt[key] = now;
+    this.busyUntil = now + 2500;
+    return true;
+  }
+
+  after(ms, fn, now) {
+    this.later.push({ at: now + ms, fn });
+  }
+
+  // Tu ánimo ha cambiado (mood.js)
+  onUserMood(mood, now) {
+    this.userMood = mood;
+    if (mood === 'neutral' || !this.faceVisible) return;
+    if (!this.canReact(`mood:${mood}`, now, 40000)) return;
+    this.lastActivityAt = now;
+    if (mood === 'happy') {
+      this.sequence([['happy', 2200]], now);
+      this.eyes.bounce(0.4);
+      if (Math.random() < 0.5) this.speak(pick([[1, '¡Qué sonrisa!'], [1, '¡Me encanta verte contento!'], [1, '¡Jiji!']]), 'happy', now);
+    } else if (mood === 'sad') {
+      this.sequence([['sad', 2600], ['love', 2400]], now);
+      this.speak('¿Estás bien?', 'sad', now);
+      this.after(2700, (t) => {
+        this.prop('hearts');
+        this.speak('¡Ánimo! Aquí estoy yo.', 'love', t);
+      }, now);
+    } else if (mood === 'angry') {
+      this.sequence([['scared', 2000]], now);
+      this.prop('sweat');
+      this.speak('¡Uy! ¿Qué he hecho?', 'scared', now);
+    } else if (mood === 'surprised') {
+      this.sequence([['surprised', 1600]], now);
+      this.prop('exclaim');
+      this.speak('¿Qué pasa?', 'surprised', now);
+    } else if (mood === 'disgusted') {
+      this.gesture('sniff', now);
+      this.after(1900, (t) => this.speak('¿Huele raro?', 'suspicious', t), now);
+    }
+  }
+
+  // Has hecho algo (actions.js): { type, detail }
+  onUserAction(ev, now) {
+    const { type, detail } = ev;
+    if (type === 'calling') {
+      // Hablando por teléfono: se calla y escucha
+      this.quietUntil = now + 8000;
+    }
+    if (!this.canReact(`action:${type}`, now, type === 'wave' || type === 'kiss' || type === 'wink' ? 6000 : 30000)) return;
+    this.lastActivityAt = now;
+    const name = this.identity.status === 'known' && this.identity.person ? this.identity.person.name : null;
+    switch (type) {
+      case 'eating':
+        this.gesture('sniff', now);
+        this.after(2000, (t) => {
+          this.sequence([['happy', 1800]], t);
+          this.speak(detail ? `¡Mmm, ${detail}! ¿Me das?` : pick([[1, '¡Que aproveche!'], [1, '¿Qué comes? ¡Huele bien!']]), 'happy', t);
+        }, now);
+        break;
+      case 'drinking':
+        this.sequence([['happy', 1800]], now);
+        this.eyes.bounce(0.5);
+        this.speak('¡Salud!', 'happy', now);
+        break;
+      case 'phone':
+        this.sequence([['suspicious', 1800]], now);
+        this.prop('question');
+        this.after(15000, (t) => {
+          if (this.currentAction === 'phone' && !this.talk) {
+            this.sequence([['annoyed', 1800]], t);
+            this.speak('Ejem… ¿me haces caso?', 'annoyed', t);
+          }
+        }, now);
+        break;
+      case 'calling':
+        this.sequence([['focused', 2000]], now);
+        this.prop('ear', 2500);
+        this.eyes.say('Shhh…', 1500); // sin pitidos: estás hablando
+        break;
+      case 'reading':
+        this.sequence([['focused', 1800], ['curious', 1200]], now);
+        this.speak('¿Qué lees?', 'curious', now);
+        break;
+      case 'yawn':
+        // Los bostezos se pegan
+        this.sequence([['sleepy', 1600], ['sleeping', 500], ['content', 900]], now);
+        this.sound('sleep');
+        this.after(1200, (t) => this.speak('Uaaah… ¡Me lo has pegado!', 'sleepy', t), now);
+        break;
+      case 'wave':
+        this.greet(name ? `¡Hola, ${name}!` : '¡Hola!', now);
+        break;
+      case 'thumbsUp':
+        this.sequence([['excited', 1800], ['happy', 800]], now);
+        this.prop('stars');
+        this.speak('¡Bien!', 'excited', now);
+        break;
+      case 'thumbsDown':
+        this.sequence([['sad', 2000]], now);
+        this.speak('Vaya…', 'sad', now);
+        break;
+      case 'victory':
+        this.sequence([['excited', 1800]], now);
+        this.eyes.bounce(0.8);
+        this.speak('¡Sí! ¡Victoria!', 'excited', now);
+        break;
+      case 'loveSign':
+        this.sequence([['love', 2600]], now);
+        this.prop('hearts');
+        this.speak('¡Yo también te quiero!', 'love', now);
+        break;
+      case 'pointing':
+        this.sequence([['curious', 1800]], now);
+        this.look = { x: 0.5, y: 0, until: now + 1600, screen: true };
+        this.speak('¿Qué hay ahí arriba?', 'curious', now);
+        break;
+      case 'fist':
+        this.sequence([['happy', 1400]], now);
+        this.eyes.bounce(1);
+        this.speak('¡Choca ese puño!', 'happy', now);
+        break;
+      case 'kiss':
+        this.gesture('kiss', now);
+        this.speak('¡Muac!', 'love', now);
+        break;
+      case 'wink':
+        this.sequence([['wink', 900]], now);
+        this.sound('touch');
+        break;
+      default:
+        break;
+    }
+  }
+
+  // Mirar a un punto de la imagen de la cámara (x, y de 0 a 1), p. ej. un objeto
+  lookAt(point, now, ms = 400) {
+    if (!point) return;
+    this.look = { x: point.x, y: point.y, until: now + ms };
+  }
+
+  // Comentario sobre un objeto: { say, expression, gesture }
+  react(reply, now) {
+    if (this.talk || this.mirrorActive(now)) return;
+    this.busyUntil = now + 3000;
+    this.lastActivityAt = now;
+    this.sequence([[reply.expression || 'curious', 2600]], now);
+    if (reply.gesture) this.gesture(reply.gesture, now);
+    if (reply.say) this.speak(reply.say, reply.expression || 'curious', now);
+  }
+
+  // Modo espejo: lo último que hay que copiar (mirror.js)
+  setMirror(params, now) {
+    this.mirror = { params, at: now };
+  }
+
+  mirrorActive(now) {
+    // Margen amplio: en un móvil lento puede pasar casi un segundo entre lecturas
+    return this.mirrorOn && !!this.mirror && now - this.mirror.at < 1500;
   }
 
   // ---------------------------------------------------------------------
@@ -263,7 +452,7 @@ export class Behavior {
   }
 
   sound(name) {
-    if (this.onSound) this.onSound(name);
+    if (this.onSound && performance.now() >= this.quietUntil) this.onSound(name);
   }
 
   // ---------------------------------------------------------------------
@@ -397,6 +586,13 @@ export class Behavior {
   // ---------------------------------------------------------------------
 
   update(dt, now) {
+    // Cosas pendientes (frases que van después de un gesto…)
+    if (this.later.length) {
+      const due = this.later.filter((x) => now >= x.at);
+      this.later = this.later.filter((x) => now < x.at);
+      for (const x of due) x.fn(now);
+    }
+
     // ¿Se ha ido la cara?
     if (this.faceVisible && now - this.lastFaceAt > LOST_AFTER_MS) {
       const id = this.identity;
@@ -437,6 +633,27 @@ export class Behavior {
       }
     }
 
+    // Modo espejo: los ojos copian tu cara y no hace nada más
+    if (this.mirrorActive(now)) {
+      const m = this.mirror.params;
+      this.lastActivityAt = now;
+      this.eyes.blinkEnabled = false; // parpadea cuando parpadeas tú
+      if (this.eyes.setCustom) {
+        this.eyes.setCustom({ l: m.l, r: m.r });
+        this.eyes.setMouth(m.mouth);
+      }
+      this.eyes.setGaze(m.gaze.x, m.gaze.y);
+      this.eyes.gazeSpeed = 14;
+      this.eyes.zzz = false;
+      this.eyes.talking = false;
+      this.mood = 'mirror';
+      return;
+    }
+    if (this.eyes.custom) {
+      this.eyes.setCustom(null);
+      this.eyes.setMouth(null);
+    }
+
     // 1. Expresión de fondo según la situación
     let expr = 'neutral';
     const idleFor = now - this.lastActivityAt;
@@ -451,6 +668,11 @@ export class Behavior {
       expr = 'focused';
     } else if (this.identity.status === 'unknown') {
       expr = 'curious';
+    }
+    if (this.faceVisible) {
+      // Tu ánimo se le contagia un poco
+      const echo = { happy: 'happy', sad: 'sad', angry: 'annoyed', surprised: 'surprised', disgusted: 'suspicious' };
+      if (echo[this.userMood]) expr = echo[this.userMood];
     }
 
     // 2. Encima: secuencias, caricias, zarandeos y lo forzado desde el panel
@@ -523,6 +745,20 @@ export class Behavior {
     if (this.talk && this.talk.state === 'thinking') {
       this.eyes.setGaze(0.55, -0.6);
       this.eyes.gazeSpeed = 6;
+      return;
+    }
+
+    // Mirando un objeto (o hacia arriba, si señalas)
+    if (this.look && now < this.look.until) {
+      const s = this.settings;
+      let fx = this.look.x - 0.5;
+      let fy = this.look.y - 0.5;
+      if (!this.look.screen) {
+        if (s.mirrorX) fx = -fx;
+        if (s.mirrorY) fy = -fy;
+      }
+      this.eyes.setGaze((fx * 2 + s.offsetX) * s.gain, (fy * 2 + s.offsetY) * s.gain);
+      this.eyes.gazeSpeed = 9;
       return;
     }
 

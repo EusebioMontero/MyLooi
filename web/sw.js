@@ -1,28 +1,34 @@
 // Service worker mínimo: permite instalar la web como app y que arranque
-// aunque falle la conexión. Siempre intenta primero la red, así los cambios
-// que subas a GitHub se ven al recargar.
+// aunque falle la conexión.
+//
+//  - Los archivos de la web: primero la red, así los cambios que subas a
+//    GitHub se ven al recargar.
+//  - Las librerías y los modelos (MediaPipe, face-api…): primero la copia
+//    guardada. Tienen versión fija y pesan varios MB, así que se descargan
+//    una sola vez.
 
 const CACHE = 'mylooi-v1';
-const CACHEABLE = [self.location.origin, 'https://cdn.jsdelivr.net', 'https://storage.googleapis.com'];
+const MODELS = ['https://cdn.jsdelivr.net', 'https://storage.googleapis.com'];
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+
+function save(req, res) {
+  if (res.ok) {
+    const copy = res.clone();
+    caches.open(CACHE).then((cache) => cache.put(req, copy));
+  }
+  return res;
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (!CACHEABLE.includes(url.origin)) return;
 
-  event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(req, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(req)),
-  );
+  if (MODELS.includes(url.origin)) {
+    event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => save(req, res))));
+  } else if (url.origin === self.location.origin) {
+    event.respondWith(fetch(req).then((res) => save(req, res)).catch(() => caches.match(req)));
+  }
 });

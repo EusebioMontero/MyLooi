@@ -359,3 +359,38 @@ export function drawProps(o, props, L, now) {
     o.restore();
   }
 }
+
+// Boca del modo espejo: copia la tuya. m = { open 0..1, smile -1..1, pucker 0..1 }
+export function drawMouth(o, L, m) {
+  const bh = L.bh;
+  const cx = L.cx;
+  const cy = Math.min(L.cy + bh * 0.74, L.H - bh * 0.22);
+  const open = clamp(m.open, 0, 1);
+  const smile = clamp(m.smile, -1, 1);
+  const pucker = clamp(m.pucker, 0, 1);
+  const hw = bh * 0.2 * (1 - pucker * 0.6) * (1 + Math.max(0, smile) * 0.25);
+  const corner = cy - smile * bh * 0.09;                          // comisuras arriba al sonreír
+  const top = cy - open * bh * 0.05 + smile * bh * 0.015;
+  const bottom = cy + open * bh * 0.3 + Math.max(0, smile) * bh * 0.1 + pucker * bh * 0.06;
+  o.save();
+  o.fillStyle = L.color;
+  o.strokeStyle = L.color;
+  o.lineWidth = bh * 0.04;
+  o.lineCap = 'round';
+  o.lineJoin = 'round';
+  o.beginPath();
+  o.moveTo(cx - hw, corner);
+  o.quadraticCurveTo(cx, top * 2 - (corner + cy) / 2, cx + hw, corner);
+  o.quadraticCurveTo(cx, bottom * 2 - (corner + cy) / 2, cx - hw, corner);
+  o.closePath();
+  if (open > 0.08 || pucker > 0.3) o.fill();
+  o.stroke();
+  if (open > 0.25) {
+    // Hueco de la boca abierta
+    o.globalCompositeOperation = 'destination-out';
+    o.beginPath();
+    o.ellipse(cx, (top + bottom) / 2 + bh * 0.01, hw * 0.62, Math.max(1, (bottom - top) * 0.3), 0, 0, TAU);
+    o.fill();
+  }
+  o.restore();
+}

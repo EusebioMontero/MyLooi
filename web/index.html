@@ -46,6 +46,13 @@
   <button id="btn-panel" class="gear" aria-label="Ajustes">⚙</button>
 
   <!-- Hablar con el robot (solo aparece si hay una IA configurada) -->
+  <button id="btn-mirror" class="talk mirror-btn hidden" aria-label="Modo espejo">
+    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+      <ellipse cx="12" cy="10" rx="6" ry="7.5" fill="none" stroke="currentColor" stroke-width="2"/>
+      <path d="M12 17.5V21M8.5 21h7M9.5 6.5l-2 2.5M12.5 5.5l-4 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+
   <button id="btn-talk" class="talk hidden" aria-label="Hablar con el robot">
     <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
       <rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>
@@ -72,6 +79,11 @@
         <dt>Cara</dt><dd id="st-face">—</dd>
         <dt>Persona</dt><dd id="st-person">—</dd>
         <dt>Ánimo</dt><dd id="st-mood">—</dd>
+        <dt>Tu ánimo</dt><dd id="st-user-mood">—</dd>
+        <dt>Qué haces</dt><dd id="st-action">—</dd>
+        <dt>Manos</dt><dd id="st-hands">—</dd>
+        <dt>Objetos</dt><dd id="st-objects">—</dd>
+        <dt>Modelos</dt><dd id="st-perception">—</dd>
       </dl>
       <canvas id="preview" width="240" height="180"></canvas>
     </section>
@@ -168,6 +180,22 @@
           <option value="#f2f2f2">Blanco</option>
         </select>
       </label>
+    </section>
+
+    <section>
+      <h3>Visión</h3>
+      <label class="row"><span>Reconocer tu ánimo y lo que haces</span><input type="checkbox" id="set-see"></label>
+      <p class="note">Sonrisa, pena, enfado, sorpresa… y si comes, bebes, bostezas, miras el móvil, lees, saludas,
+        haces 👍 ✌️ 🤟, lanzas un beso o guiñas un ojo.</p>
+      <label class="row"><span>Reconocer objetos y comentarlos</span><input type="checkbox" id="set-objects"></label>
+      <label class="row"><span>Comentarlos con la IA (si está configurada)</span><input type="checkbox" id="set-aiComments"></label>
+      <p class="note">Enséñale algo: lo mira, lo sigue mientras lo mueves y dice algo. Lo que ya estaba al arrancar
+        no lo comenta.</p>
+      <label class="row"><span>Modo espejo</span><input type="checkbox" id="set-mirror"></label>
+      <p class="note">Los ojos y una boca copian tu cara: parpadeos, guiños, cejas, sonrisa, boca abierta y giro de la
+        cabeza. También con el botón del espejo, abajo.</p>
+      <p class="note">La primera vez descarga unos 17 MB de modelos (luego quedan guardados). Todo se analiza en el
+        móvil: no se envía ninguna imagen.</p>
     </section>
 
     <section>

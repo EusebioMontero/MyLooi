@@ -3,6 +3,11 @@ import { Behavior, MOOD_LABELS } from './behavior.js';
 import { FaceTracker } from './tracker.js';
 import { Recognizer } from './recognizer.js';
 import { snapshot } from './snapshot.js';
+import { Perception } from './perception.js';
+import { MoodReader, USER_MOODS } from './mood.js';
+import { ActionReader, ACTION_LABELS } from './actions.js';
+import { ObjectWatcher, reactionFor, withArticle, objectInfo } from './objects.js';
+import { MirrorMapper } from './mirror.js';
 import { People } from './people.js';
 import { loadSettings, saveSettings, resetSettings } from './settings.js';
 import { PROVIDERS, isConfigured, listModels } from './ai.js';
@@ -30,8 +35,23 @@ const aiConfig = loadAiConfig();
 const voice = new Voice();
 const chirps = new Chirps();
 const conversation = new Conversation();
+const perception = new Perception($('cam'));
+const moodReader = new MoodReader();
+const actionReader = new ActionReader();
+const watcher = new ObjectWatcher();
+const mirrorMapper = new MirrorMapper();
 behavior.onSound = (name) => {
   if (settings.sfx) chirps.effect(name);
+};
+// Frases cortas de las reacciones (al ver un objeto, tu ánimo…)
+behavior.onSpeak = (text, expr) => {
+  if (!settings.sfx || talking) return;
+  if (aiConfig.voiceURI === CHIRPS) {
+    chirps.stop();
+    chirps.speak([text], { mood: expr, pitch: aiConfig.pitch, rate: aiConfig.rate });
+  } else {
+    voice.speak(text, { voiceURI: aiConfig.voiceURI, pitch: aiConfig.pitch, rate: aiConfig.rate }).catch(() => {});
+  }
 };
 
 const status = { camera: 'sin iniciar', vision: 'sin iniciar', recog: 'sin iniciar' };
@@ -51,6 +71,8 @@ function frame(now) {
   const dt = Math.min((now - (lastDraw || now)) / 1000, 0.1);
   lastDraw = now;
 
+  const focus = watcher.focusPoint(now);
+  if (focus) behavior.lookAt(focus, now, 200); // sigue con la mirada el objeto que le enseñas
   behavior.update(dt, now);
   eyes.update(dt, now);
   eyes.draw();
@@ -94,6 +116,7 @@ async function start() {
     status.vision = `lista (${tracker.stats.delegate})`;
     log.info(`Detección de caras lista (${tracker.stats.delegate})`);
     tracker.start(settings.detectHz);
+    $('btn-mirror').classList.remove('hidden');
   } catch (err) {
     status.vision = 'error';
     log.error(`No se pudo cargar la detección de caras. ¿Hay conexión a internet? (${err.message})`);
@@ -101,6 +124,9 @@ async function start() {
   }
 
   loadRecognizer(); // en segundo plano: los ojos ya funcionan mientras carga
+  perception.start();
+  tunePerception();
+  setInterval(tunePerception, 1000);
 }
 
 async function loadRecognizer() {
@@ -255,7 +281,8 @@ let capturing = false; // aprendiendo una cara: no reconocer a la vez
 
 async function recognizeTick() {
   const now = performance.now();
-  if (capturing || recognizer.busy || !behavior.wantsRecognition(now)) return;
+  // En modo espejo no reconoce: todo el tiempo es para copiar tu cara
+  if (settings.mirror || capturing || recognizer.busy || !behavior.wantsRecognition(now)) return;
   const face = tracker.last;
   if (!face || !face.found) return;
   behavior.markAttempt(now);
@@ -316,7 +343,8 @@ let askCooldownUntil = 0;
 let askTimer = null;
 
 behavior.onUnknown = (samples) => {
-  if (performance.now() < askCooldownUntil || panelOpen || capturing || isAskOpen()) return;
+  // En modo espejo no pregunta: estás jugando
+  if (performance.now() < askCooldownUntil || panelOpen || capturing || isAskOpen() || settings.mirror) return;
   askSamples = samples; // sigue llenándose mientras la cara esté delante
   const face = tracker.last;
   askPhoto = face && face.found ? snapshot($('cam'), face.box) : null;
@@ -387,6 +415,138 @@ $('ask').addEventListener('submit', async (event) => {
   renderPeople();
   log.info(`${known ? 'Más muestras para' : 'Nueva persona:'} ${person.name} (${person.samples.length} muestras)`);
   behavior.setKnown(person, performance.now(), known ? `¡Hola otra vez, ${person.name}!` : `¡Encantado, ${person.name}!`);
+});
+
+// ---------------------------------------------------------------------------
+// Visión: tu ánimo, lo que haces, los objetos que le enseñas y el modo espejo
+
+let noFaceSince = 0;
+let lastAiCommentAt = -Infinity;
+let commenting = false;
+
+// Ajusta cuántas veces por segundo trabaja cada modelo según lo que haga falta.
+// Sin nadie delante o dormido, descansa (ahorra batería).
+function tunePerception() {
+  if (!started || !tracker.detector) return;
+  const now = performance.now();
+  if (behavior.faceVisible) noFaceSince = 0;
+  else if (!noFaceSince) noFaceSince = now;
+  const away = noFaceSince && now - noFaceSince > 3000;
+  const asleep = behavior.mood === 'sleeping';
+  const mirror = settings.mirror;
+  const rates = { face: 0, hands: 0, objects: 0 };
+  if (!asleep) {
+    if (mirror) {
+      rates.face = away ? 0 : 12;
+    } else {
+      if (settings.see && !away) {
+        rates.face = 4;
+        rates.hands = 3;
+      }
+      if (settings.objects || settings.see) rates.objects = watcher.focus ? 4 : away ? 0.5 : 1;
+    }
+  }
+  perception.setRates(rates);
+  if (away && moodReader.mood !== 'neutral') {
+    // Sin nadie delante, su ánimo ya no cuenta
+    moodReader.reset();
+    behavior.userMood = 'neutral';
+  }
+}
+
+perception.onStatus = (name, state, err) => {
+  const label = { face: 'rasgos de la cara', hands: 'manos', objects: 'objetos' }[name];
+  if (state === 'loading') log.info(`Cargando el modelo de ${label}…`);
+  if (state === 'ready') log.info(`Modelo de ${label} listo (${perception.delegate[name]})`);
+  if (state === 'error') log.error(`No se pudo cargar el modelo de ${label} (${err && err.message ? err.message : err})`);
+};
+
+perception.onResult = (name, data, now) => {
+  if (name === 'face') {
+    if (!data) return;
+    if (settings.mirror) {
+      behavior.setMirror(mirrorMapper.map(data, settings), now);
+      return;
+    }
+    const mood = moodReader.update(data.bs, now);
+    if (mood) {
+      log.info(`Tu ánimo: ${USER_MOODS[mood]}`);
+      behavior.onUserMood(mood, now);
+    }
+    const events = actionReader.update({ face: data, hands: perception.hands, objects: perception.objects }, now);
+    behavior.currentAction = actionReader.current;
+    for (const ev of events) {
+      log.info(`Acción: ${ACTION_LABELS[ev.type]}${ev.detail && ev.type !== 'wink' ? ` (${ev.detail})` : ''}`);
+      behavior.onUserAction(ev, now);
+    }
+  } else if (name === 'objects') {
+    if (!settings.objects) return;
+    const fresh = watcher.update(data, now);
+    if (fresh) commentObject(fresh, now);
+  }
+};
+
+// Le has enseñado algo nuevo: lo mira y dice algo (con la IA si se puede)
+async function commentObject(o, now) {
+  const what = withArticle(o.name, 'un');
+  log.info(`Objeto nuevo: ${what} (${Math.round(o.score * 100)}%)`);
+  if (talking || commenting || behavior.talk) return;
+  const useAi = settings.aiComments && aiReady() && now - lastAiCommentAt > 20000;
+  if (!useAi) {
+    behavior.react(reactionFor(o.name), now);
+    return;
+  }
+  // Mientras la IA piensa, lo mira con curiosidad
+  lastAiCommentAt = now;
+  commenting = true;
+  behavior.react({ expression: 'curious', gesture: 'exclaim', say: null }, now);
+  try {
+    const reply = await conversation.ask(aiCfg(), `[Te enseñan ${what}. Di algo corto y simpático sobre ello.]`, aiContext());
+    log.info(`IA sobre ${what}: «${reply.say}»`);
+    await speakReply(reply);
+  } catch (err) {
+    log.warn(`La IA no ha podido comentar ${what}: ${err.message}`);
+    behavior.react(reactionFor(o.name), performance.now());
+  } finally {
+    commenting = false;
+  }
+}
+
+// Lo que sabe de ti, para la IA
+function aiContext() {
+  const id = behavior.identity;
+  const now = performance.now();
+  const fresh = (at) => now - at < 3000;
+  return {
+    personality: aiConfig.personality,
+    personId: id.person ? id.person.id : null,
+    personName: id.person ? id.person.name : null,
+    faceVisible: behavior.faceVisible,
+    userMood: perception.face && fresh(perception.face.at) && moodReader.mood !== 'neutral' ? USER_MOODS[moodReader.mood] : null,
+    userAction: actionReader.describe(now),
+    objects: fresh(perception.objectsAt) ? watcher.describe(perception.objects) : [],
+  };
+}
+
+function setMirror(on) {
+  settings.mirror = on;
+  saveSettings(settings);
+  syncControls();
+  $('btn-mirror').classList.toggle('on', on);
+  if (on) {
+    eyes.say('Modo espejo: ¡imítame!', 2200);
+    log.info('Modo espejo activado');
+  } else {
+    behavior.mirror = null;
+    log.info('Modo espejo desactivado');
+  }
+  behavior.mirrorOn = on;
+  tunePerception();
+}
+
+$('btn-mirror').addEventListener('click', () => {
+  chirps.unlock();
+  setMirror(!settings.mirror);
 });
 
 // --- Aprender una cara desde el panel ---------------------------------------
@@ -489,6 +649,7 @@ function aiReady() {
 
 function updateTalkButton() {
   $('btn-talk').classList.toggle('hidden', !aiReady());
+  $('btn-mirror').classList.toggle('solo', !aiReady());
 }
 
 $('btn-talk').addEventListener('click', () => talk());
@@ -526,33 +687,12 @@ async function talk(typed) {
     behavior.setTalk('thinking', null, performance.now());
     const id = behavior.identity;
     const t0 = performance.now();
-    const reply = await conversation.ask(aiCfg(), text, {
-      personality: aiConfig.personality,
-      personId: id.person ? id.person.id : null,
-      personName: id.person ? id.person.name : null,
-      faceVisible: behavior.faceVisible,
-    });
+    const reply = await conversation.ask(aiCfg(), text, aiContext());
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     $('ai-status').textContent = `Respuesta en ${secs} s: «${reply.say}» (${MOOD_LABELS[reply.expression] || reply.expression})`;
     log.info(`IA ${aiConfig.provider}/${aiCfg().model}: respuesta en ${secs} s (${reply.expression})`);
 
-    behavior.setTalk('speaking', reply.expression, performance.now());
-    if (reply.gesture) {
-      behavior.gesture(reply.gesture, performance.now());
-      log.info(`Gesto de la IA: ${reply.gesture}`);
-    }
-    const voiceOptions = {
-      pitch: aiConfig.pitch,
-      rate: aiConfig.rate,
-      onSentence: (sentence) => eyes.say(sentence, 20000),
-    };
-    if (aiConfig.voiceURI === CHIRPS) {
-      // Silbidos robóticos con la emoción de la respuesta; el texto va en subtítulos
-      await chirps.speak(splitSentences(reply.say), { ...voiceOptions, mood: reply.expression });
-    } else {
-      await voice.speak(reply.say, { ...voiceOptions, voiceURI: aiConfig.voiceURI });
-    }
-    if (eyes.caption) eyes.caption.until = performance.now() + 400; // el subtítulo se desvanece
+    await speakReply(reply);
     return reply;
   } catch (err) {
     behavior.setTalk(null, null, performance.now());
@@ -565,6 +705,31 @@ async function talk(typed) {
     behavior.setTalk(null, null, performance.now());
     talking = false;
     $('btn-talk').classList.remove('active');
+  }
+}
+
+// Dice la respuesta de la IA con su expresión y su gesto
+async function speakReply(reply) {
+  behavior.setTalk('speaking', reply.expression, performance.now());
+  if (reply.gesture) {
+    behavior.gesture(reply.gesture, performance.now());
+    log.info(`Gesto de la IA: ${reply.gesture}`);
+  }
+  const voiceOptions = {
+    pitch: aiConfig.pitch,
+    rate: aiConfig.rate,
+    onSentence: (sentence) => eyes.say(sentence, 20000),
+  };
+  try {
+    if (aiConfig.voiceURI === CHIRPS) {
+      // Silbidos robóticos con la emoción de la respuesta; el texto va en subtítulos
+      await chirps.speak(splitSentences(reply.say), { ...voiceOptions, mood: reply.expression });
+    } else {
+      await voice.speak(reply.say, { ...voiceOptions, voiceURI: aiConfig.voiceURI });
+    }
+  } finally {
+    if (eyes.caption) eyes.caption.until = performance.now() + 400; // el subtítulo se desvanece
+    if (!talking) behavior.setTalk(null, null, performance.now());
   }
 }
 
@@ -837,6 +1002,10 @@ const CONTROLS = [
   { key: 'recogThreshold', type: 'number' },
   { key: 'volume', type: 'number' },
   { key: 'sfx', type: 'bool' },
+  { key: 'see', type: 'bool' },
+  { key: 'objects', type: 'bool' },
+  { key: 'aiComments', type: 'bool' },
+  { key: 'mirror', type: 'bool' },
 ];
 
 function syncControls() {
@@ -920,6 +1089,19 @@ function applySettings() {
   chirps.setVolume(settings.volume);
   tracker.setRate(settings.detectHz);
   document.documentElement.style.setProperty('--accent', settings.color);
+  if (behavior.mirrorOn !== settings.mirror) {
+    behavior.mirrorOn = settings.mirror;
+    if (!settings.mirror) behavior.mirror = null;
+  }
+  $('btn-mirror').classList.toggle('on', settings.mirror);
+  if (!settings.see) {
+    moodReader.reset();
+    actionReader.reset();
+    behavior.userMood = 'neutral';
+    behavior.currentAction = null;
+  }
+  if (!settings.objects) watcher.reset();
+  tunePerception();
 }
 
 function updateStatus() {
@@ -934,6 +1116,28 @@ function updateStatus() {
       ? `sí · ${Math.round(r.w * 100)}% del ancho · confianza ${Math.round(r.score * 100)}%`
       : 'no';
   $('st-mood').textContent = MOOD_LABELS[behavior.mood] || behavior.mood;
+  const now = performance.now();
+  const faceFresh = perception.face && now - perception.face.at < 1500;
+  $('st-user-mood').textContent = !settings.see && !settings.mirror ? 'desactivado'
+    : faceFresh ? `${USER_MOODS[moodReader.mood]}${moodReader.mood !== 'neutral' ? ` (${Math.round(Math.min(1, moodReader.strength() / 2) * 100)}%)` : ''}` : '—';
+  $('st-action').textContent = actionReader.describe(now) || '—';
+  const hands = now - perception.handsAt < 1500 ? perception.hands : [];
+  $('st-hands').textContent = hands.length
+    ? hands.map((h) => h.gesture || 'mano').join(', ')
+    : perception.rates.hands ? 'ninguna' : '—';
+  const objs = now - perception.objectsAt < 3000 ? perception.objects.filter((o) => o.score >= 0.4) : [];
+  $('st-objects').textContent = objs.length
+    ? objs.map((o) => `${objectInfo(o.name).es} ${Math.round(o.score * 100)}%`).join(', ')
+    : perception.rates.objects ? 'ninguno' : '—';
+  const names = { face: 'cara', hands: 'manos', objects: 'objetos' };
+  $('st-perception').textContent = Object.keys(names)
+    .filter((k) => perception.status[k] !== 'off')
+    .map((k) => {
+      const st = perception.status[k];
+      if (st !== 'ready') return `${names[k]}: ${st === 'loading' ? 'cargando…' : 'error'}`;
+      return perception.rates[k] ? `${names[k]} ${Math.round(perception.ms[k])} ms` : `${names[k]}: en pausa`;
+    })
+    .join(' · ') || 'apagados';
 
   const id = behavior.identity;
   const dist = id.distance != null && isFinite(id.distance) ? ` · distancia ${id.distance.toFixed(2)}` : '';
@@ -968,7 +1172,40 @@ function drawPreview() {
     ctx.lineWidth = 2;
     ctx.strokeRect(r.box.originX * sx, r.box.originY * sy, r.box.width * sx, r.box.height * sy);
   }
+  const now = performance.now();
+  const W = canvas.width;
+  const H = canvas.height;
+  // Objetos (el que está mirando, más grueso), manos y boca
+  if (now - perception.objectsAt < 3000) {
+    for (const o of perception.objects) {
+      if (o.score < 0.4) continue;
+      const focused = watcher.focus && watcher.focus.name === o.name;
+      ctx.strokeStyle = focused ? '#ffd166' : 'rgba(255, 209, 102, 0.6)';
+      ctx.lineWidth = focused ? 3 : 1.5;
+      ctx.strokeRect(o.x * W, o.y * H, o.w * W, o.h * H);
+    }
+  }
+  if (now - perception.handsAt < 1500) {
+    ctx.fillStyle = '#ff7eb6';
+    for (const h of perception.hands) for (const p of h.points) ctx.fillRect(p.x * W - 1.5, p.y * H - 1.5, 3, 3);
+  }
+  if (perception.face && now - perception.face.at < 1500) {
+    ctx.fillStyle = '#7CFFB2';
+    const m = perception.face.mouth;
+    ctx.beginPath();
+    ctx.arc(m.x * W, m.y * H, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
+  // Nombres de los objetos (fuera del espejo, para que se lean bien)
+  if (now - perception.objectsAt < 3000) {
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillStyle = '#ffd166';
+    for (const o of perception.objects) {
+      if (o.score < 0.4) continue;
+      ctx.fillText(objectInfo(o.name).es, W - (o.x + o.w) * W + 3, o.y * H + 12);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -984,4 +1221,7 @@ if ('serviceWorker' in navigator) {
 }
 
 // Para depurar desde la consola de Chrome (chrome://inspect)
-window.mylooi = { eyes, behavior, tracker, recognizer, people, settings, aiConfig, voice, chirps, conversation, talk, log };
+window.mylooi = {
+  eyes, behavior, tracker, recognizer, people, settings, aiConfig, voice, chirps, conversation, talk, log,
+  perception, moodReader, actionReader, watcher, mirrorMapper, setMirror,
+};
