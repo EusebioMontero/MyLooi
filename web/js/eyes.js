@@ -101,6 +101,8 @@ export class Eyes {
 
     this.depth = 1;     // intensidad del efecto 3D (0 = ojos planos)
     this.glint = true;  // reflejo de luz en los ojos
+    this.talking = false; // mientras habla, los ojos laten con la voz
+    this.talkAmt = 0;
 
     this.exprName = 'neutral';
     this.eyeL = targetFor('neutral', -1);
@@ -230,6 +232,7 @@ export class Eyes {
     }
 
     this.liftCur += (this.lift - this.liftCur) * (1 - Math.exp(-dt * 6));
+    this.talkAmt += ((this.talking ? 1 : 0) - this.talkAmt) * (1 - Math.exp(-dt * 8));
 
     // Rebote (muelle amortiguado)
     this.bounceV += (-140 * this.bounceY - 11 * this.bounceV) * dt;
@@ -272,7 +275,9 @@ export class Eyes {
     // Al moverse rápido, los ojos se estiran en la dirección del movimiento
     const speed = Math.abs(this.gazeVel.x);
     const stretch = 1 + Math.min(0.22, speed * 0.02);
-    const squash = 1 - Math.min(0.12, speed * 0.01);
+    // Hablando: los ojos se aplastan y estiran un poco, como sílabas
+    const syllables = (0.5 + 0.5 * Math.sin(t * 17)) * (0.6 + 0.4 * Math.sin(t * 5.3));
+    const squash = (1 - Math.min(0.12, speed * 0.01)) * (1 - 0.1 * this.talkAmt * syllables);
 
     const centers = [];
     for (const [e, side] of [[this.eyeL, -1], [this.eyeR, 1]]) {
@@ -443,16 +448,37 @@ export class Eyes {
     ctx.fillStyle = this.color;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    // Que quepa: si no entra en una línea, se parte en dos; si aún no entra, se encoge
+    const maxW = W * 0.92;
     let size = Math.round(baseH * 0.2);
-    ctx.font = `600 ${size}px system-ui, sans-serif`;
-    // Que quepa en la pantalla aunque el nombre sea largo
-    const maxW = W * 0.9;
-    const width = ctx.measureText(caption.text).width;
-    if (width > maxW) {
-      size = Math.floor((size * maxW) / width);
-      ctx.font = `600 ${size}px system-ui, sans-serif`;
+    const font = (s) => `600 ${s}px system-ui, sans-serif`;
+    ctx.font = font(size);
+    let lines = [caption.text];
+    if (ctx.measureText(caption.text).width > maxW) {
+      lines = splitInTwo(caption.text);
+      size = Math.round(size * 0.85);
+      ctx.font = font(size);
     }
-    ctx.fillText(caption.text, W / 2, H - Math.max(size, H * 0.1));
+    const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    if (widest > maxW) {
+      size = Math.floor((size * maxW) / widest);
+      ctx.font = font(size);
+    }
+    const lineH = size * 1.2;
+    const bottom = H - Math.max(size * 0.8, H * 0.06);
+    lines.forEach((line, i) => {
+      ctx.fillText(line, W / 2, bottom - (lines.length - 1 - i) * lineH);
+    });
     ctx.restore();
   }
+}
+
+// Parte un texto en dos líneas por el espacio más cercano a la mitad
+function splitInTwo(text) {
+  const mid = text.length / 2;
+  let best = -1;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === ' ' && (best < 0 || Math.abs(i - mid) < Math.abs(best - mid))) best = i;
+  }
+  return best < 0 ? [text] : [text.slice(0, best), text.slice(best + 1)];
 }

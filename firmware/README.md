@@ -1,4 +1,4 @@
-# Firmware de la base (fase 2)
+# Firmware de la base (hardware, al final)
 
 Aún sin código. Aquí irá el programa del ESP32 que mueve la base y lee los sensores.
 

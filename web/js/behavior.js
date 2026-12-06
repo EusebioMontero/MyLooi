@@ -102,6 +102,7 @@ export class Behavior {
     this.goodbye = null;        // { name, at }: despedida pendiente
     this.onUnknown = null;      // callback(samples) cuando confirma un desconocido
 
+    this.talk = null;          // conversación con la IA: { state, expr }
     this.taps = [];
     this.angryUntil = 0;
     this.petting = false;
@@ -283,6 +284,14 @@ export class Behavior {
     this.lastActivityAt = now;
   }
 
+  // Conversación con la IA: 'listening' (escucha), 'thinking' (espera la
+  // respuesta), 'speaking' (habla con la expresión que eligió la IA) o null
+  setTalk(state, expr, now) {
+    this.talk = state ? { state, expr: expr || 'happy' } : null;
+    if (state) this.steps = null; // al acabar se respeta lo que venga después (p. ej. tristeza si falló)
+    this.lastActivityAt = now;
+  }
+
   // Fuerza una expresión durante un rato (botones del panel)
   force(expr, now, ms = 3500) {
     this.forced = { expr, until: now + ms };
@@ -362,6 +371,12 @@ export class Behavior {
       else if (now >= this.steps[this.steps.length - 1].until) this.steps = null;
     }
     if (this.petting) expr = 'content';
+    if (this.talk) {
+      this.lastActivityAt = now; // hablando no se duerme
+      if (this.talk.state === 'listening') expr = 'curious';
+      else if (this.talk.state === 'thinking') expr = 'focused';
+      else expr = this.talk.expr;
+    }
     if (shaking) expr = 'scared';
     if (this.forced) {
       if (now < this.forced.until) expr = this.forced.expr;
@@ -371,7 +386,7 @@ export class Behavior {
     // 3. Microgestos de vez en cuando, para que parezca vivo
     const awake = expr !== 'sleeping' && expr !== 'sleepy';
     if (now >= this.nextQuirkAt) {
-      if (awake && !this.steps && !this.forced && !this.petting && !shaking) this.quirk(now);
+      if (awake && !this.steps && !this.forced && !this.petting && !shaking && !this.talk) this.quirk(now);
       this.nextQuirkAt = now + rand(12000, 30000);
     }
 
@@ -380,6 +395,7 @@ export class Behavior {
     this.eyes.zzz = expr === 'sleeping';
     this.eyes.blinkEnabled = expr !== 'sleeping' && expr !== 'dizzy';
     this.eyes.blinkDur = expr === 'sleepy' || expr === 'bored' ? 380 : 190;
+    this.eyes.talking = !!this.talk && this.talk.state === 'speaking';
 
     this.updateGaze(expr, now);
   }
@@ -403,6 +419,13 @@ export class Behavior {
   }
 
   updateGaze(expr, now) {
+    // Pensando la respuesta: mira hacia arriba, a un lado, como quien piensa
+    if (this.talk && this.talk.state === 'thinking') {
+      this.eyes.setGaze(0.55, -0.6);
+      this.eyes.gazeSpeed = 6;
+      return;
+    }
+
     if (this.faceVisible && this.face) {
       // Pequeños movimientos sueltos, como hacen los ojos de verdad
       if (now >= this.nextJitterAt) {

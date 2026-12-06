@@ -4,6 +4,10 @@ import { FaceTracker } from './tracker.js';
 import { Recognizer } from './recognizer.js';
 import { People } from './people.js';
 import { loadSettings, saveSettings, resetSettings } from './settings.js';
+import { PROVIDERS, isConfigured, listModels } from './ai.js';
+import { loadAiConfig, saveAiConfig, activeProvider } from './aiconfig.js';
+import { Voice } from './voice.js';
+import { Conversation } from './conversation.js';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -17,6 +21,9 @@ const tracker = new FaceTracker($('cam'), {
 });
 const recognizer = new Recognizer($('cam'));
 const people = new People();
+const aiConfig = loadAiConfig();
+const voice = new Voice();
+const conversation = new Conversation();
 
 const status = { camera: 'sin iniciar', vision: 'sin iniciar', recog: 'sin iniciar' };
 let started = false;
@@ -414,6 +421,211 @@ function renderPeople() {
 }
 
 // ---------------------------------------------------------------------------
+// Conversación con la IA
+
+let talking = false;
+
+function aiCfg() {
+  const info = PROVIDERS[aiConfig.provider] || PROVIDERS.none;
+  return activeProvider(aiConfig, info.model || '');
+}
+
+function aiReady() {
+  return isConfigured(aiCfg());
+}
+
+function updateTalkButton() {
+  $('btn-talk').classList.toggle('hidden', !aiReady());
+}
+
+$('btn-talk').addEventListener('click', () => talk());
+
+// Escucha (o usa el texto escrito), pregunta a la IA y contesta con voz y expresión.
+// Tocar el micrófono otra vez mientras escucha o habla lo para.
+async function talk(typed) {
+  if (talking) {
+    voice.stop();
+    return null;
+  }
+  if (!aiReady()) {
+    toast('Configura la IA en el panel (desliza desde el borde derecho)', 4000);
+    return null;
+  }
+  talking = true;
+  $('btn-talk').classList.add('active');
+  try {
+    let text = (typed || '').trim();
+    if (!text) {
+      behavior.setTalk('listening', null, performance.now());
+      eyes.say('Te escucho…', 15000);
+      text = await voice.listen({ onPartial: (t) => t && eyes.say(t, 15000) });
+      if (!text) {
+        eyes.say('No te he oído', 1800);
+        return null;
+      }
+    }
+    eyes.say(text, 2500); // lo que ha entendido
+
+    behavior.setTalk('thinking', null, performance.now());
+    const id = behavior.identity;
+    const t0 = performance.now();
+    const reply = await conversation.ask(aiCfg(), text, {
+      personality: aiConfig.personality,
+      personId: id.person ? id.person.id : null,
+      personName: id.person ? id.person.name : null,
+      faceVisible: behavior.faceVisible,
+    });
+    $('ai-status').textContent = `Respuesta en ${((performance.now() - t0) / 1000).toFixed(1)} s: «${reply.say}» (${MOOD_LABELS[reply.expression] || reply.expression})`;
+
+    behavior.setTalk('speaking', reply.expression, performance.now());
+    await voice.speak(reply.say, {
+      voiceURI: aiConfig.voiceURI,
+      pitch: aiConfig.pitch,
+      rate: aiConfig.rate,
+      onSentence: (sentence) => eyes.say(sentence, 20000),
+    });
+    if (eyes.caption) eyes.caption.until = performance.now() + 400; // el subtítulo se desvanece
+    return reply;
+  } catch (err) {
+    console.error(err);
+    behavior.setTalk(null, null, performance.now());
+    behavior.sequence([['sad', 1600]], performance.now());
+    eyes.say('Ups, no he podido pensar', 2500);
+    toast(err.message, 8000);
+    $('ai-status').textContent = `Error: ${err.message}`;
+    return null;
+  } finally {
+    behavior.setTalk(null, null, performance.now());
+    talking = false;
+    $('btn-talk').classList.remove('active');
+  }
+}
+
+// --- Ajustes de IA en el panel ----------------------------------------------
+
+function initAiPanel() {
+  const sel = $('ai-provider');
+  for (const [id, info] of Object.entries(PROVIDERS)) {
+    const option = document.createElement('option');
+    option.value = id;
+    option.textContent = info.label;
+    sel.appendChild(option);
+  }
+
+  const save = () => {
+    saveAiConfig(aiConfig);
+    updateTalkButton();
+  };
+  sel.addEventListener('change', () => {
+    aiConfig.provider = sel.value;
+    save();
+    syncAiPanel();
+  });
+  $('ai-key').addEventListener('input', () => {
+    aiConfig.keys[aiConfig.provider] = $('ai-key').value.trim();
+    save();
+  });
+  $('ai-model').addEventListener('input', () => {
+    aiConfig.models[aiConfig.provider] = $('ai-model').value.trim();
+    save();
+  });
+  $('ai-url').addEventListener('input', () => {
+    aiConfig.baseUrl = $('ai-url').value.trim();
+    save();
+  });
+  $('ai-personality').addEventListener('input', () => {
+    aiConfig.personality = $('ai-personality').value;
+    save();
+  });
+  $('ai-voice').addEventListener('change', () => {
+    aiConfig.voiceURI = $('ai-voice').value;
+    save();
+  });
+  for (const key of ['pitch', 'rate']) {
+    $(`ai-${key}`).addEventListener('input', () => {
+      aiConfig[key] = Number($(`ai-${key}`).value);
+      $(`out-ai-${key}`).textContent = aiConfig[key].toFixed(2);
+      save();
+    });
+  }
+
+  $('ai-list').addEventListener('click', async () => {
+    if (!aiReady() && aiConfig.provider !== 'custom') {
+      $('ai-status').textContent = 'Escribe antes la clave API.';
+      return;
+    }
+    $('ai-status').textContent = 'Buscando modelos…';
+    try {
+      const models = await listModels(aiCfg());
+      const list = $('ai-models');
+      list.textContent = '';
+      for (const id of models) {
+        const option = document.createElement('option');
+        option.value = id;
+        list.appendChild(option);
+      }
+      $('ai-status').textContent = `${models.length} modelos disponibles: toca el campo Modelo para elegir.`;
+    } catch (err) {
+      $('ai-status').textContent = `Error: ${err.message}`;
+    }
+  });
+
+  $('ai-test').addEventListener('click', () => {
+    $('ai-status').textContent = 'Probando…';
+    talk('Hola, preséntate en una frase.');
+  });
+
+  $('ai-typed').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = $('ai-text').value.trim();
+    if (!text) return;
+    $('ai-text').value = '';
+    $('ai-text').blur();
+    talk(text);
+  });
+
+  if (voice.canSpeak) speechSynthesis.onvoiceschanged = fillVoices;
+  syncAiPanel();
+}
+
+function syncAiPanel() {
+  const p = aiConfig.provider;
+  const info = PROVIDERS[p] || PROVIDERS.none;
+  $('ai-provider').value = p;
+  $('ai-fields').classList.toggle('hidden', p === 'none');
+  $('ai-url-row').classList.toggle('hidden', !info.needsUrl);
+  $('ai-key').value = aiConfig.keys[p] || '';
+  $('ai-key').placeholder = info.keyHint || '';
+  $('ai-model').value = aiConfig.models[p] || info.model || '';
+  $('ai-models').textContent = '';
+  $('ai-url').value = aiConfig.baseUrl;
+  $('ai-personality').value = aiConfig.personality;
+  for (const key of ['pitch', 'rate']) {
+    $(`ai-${key}`).value = String(aiConfig[key]);
+    $(`out-ai-${key}`).textContent = Number(aiConfig[key]).toFixed(2);
+  }
+  fillVoices();
+  updateTalkButton();
+}
+
+function fillVoices() {
+  const sel = $('ai-voice');
+  sel.textContent = '';
+  const auto = document.createElement('option');
+  auto.value = '';
+  auto.textContent = 'Automática (español)';
+  sel.appendChild(auto);
+  for (const v of voice.voices()) {
+    const option = document.createElement('option');
+    option.value = v.voiceURI;
+    option.textContent = `${v.name} (${v.lang})`;
+    sel.appendChild(option);
+  }
+  sel.value = aiConfig.voiceURI;
+  if (sel.value !== aiConfig.voiceURI) sel.value = '';
+}
+
+// ---------------------------------------------------------------------------
 // Panel de ajustes
 
 // Se abre deslizando desde el borde derecho (o con ⚙) y se cierra deslizando
@@ -605,10 +817,11 @@ function toast(text, ms = 3000) {
 applySettings();
 syncControls();
 renderPeople();
+initAiPanel();
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
 // Para depurar desde la consola de Chrome (chrome://inspect)
-window.mylooi = { eyes, behavior, tracker, recognizer, people, settings };
+window.mylooi = { eyes, behavior, tracker, recognizer, people, settings, aiConfig, voice, conversation, talk };

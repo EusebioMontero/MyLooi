@@ -5,17 +5,20 @@ Robot de escritorio casero inspirado en [LOOI](https://looirobot.com): un móvil
 
 ## Estado
 
-- [x] **Fase 1 – Cara**: ojos animados que te siguen con la cámara frontal (`web/`)
-- [x] **Fase 1.5 – Personas**: reconoce quién eres y te saluda por tu nombre
-- [ ] **Fase 2 – Base**: ESP32 + motores N20 controlados por Bluetooth (BLE) desde la web (`firmware/`)
-- [ ] **Fase 3 – Seguimiento**: la base gira para tenerte siempre delante
-- [ ] **Fase 4 – Voz y LLM**: habla contigo y decide movimientos y emociones
-- [ ] **Piezas 3D** de la base y del soporte del móvil (`hardware/`)
+- [x] **Cara**: ojos animados con 18 expresiones y efecto 3D que te siguen con la cámara frontal (`web/`)
+- [x] **Personas**: reconoce quién eres y te saluda por tu nombre
+- [x] **IA**: habla contigo por voz y elige la expresión de cada respuesta. Proveedor configurable
+  (Claude, OpenAI, Gemini o cualquier API compatible con OpenAI)
+- [ ] **Hardware** (al final):
+  - Base: ESP32 + motores N20 controlados por Bluetooth (BLE) desde la web (`firmware/`)
+  - Seguimiento: la base gira para tenerte siempre delante
+  - Piezas 3D de la base y del soporte del móvil (`hardware/`)
 
 ## Estructura
 
 ```
-web/        App del móvil: cara, cámara y (más adelante) voz y BLE. HTML + JS, sin compilar.
+web/        App del móvil: cara, cámara, voz, IA y (más adelante) BLE. HTML + JS, sin compilar.
+tests/      Pruebas con Node (node --test tests/*.test.mjs).
 firmware/   Código del ESP32 de la base.
 hardware/   Piezas para imprimir en 3D y lista de componentes.
 ```
@@ -46,6 +49,34 @@ después tira de caché.
 - No guarda fotos: solo una «huella» de 128 números por muestra, en el navegador del móvil.
   No se sube a ningún sitio.
 
+## Hablar con la IA
+
+1. Abre el panel (desliza desde el borde derecho) → **Inteligencia artificial**.
+2. Elige el **proveedor** y pega tu **clave API**. El modelo se rellena con uno rápido y barato;
+   con **Ver modelos** puedes elegir otro de los que tenga tu cuenta.
+3. Pulsa **Probar**: debería presentarse en voz alta.
+4. Aparece un **micrófono** abajo a la izquierda. Tócalo, habla, y el robot:
+   - te escucha con cara de curiosidad (verás lo que entiende como subtítulo),
+   - piensa mirando hacia arriba,
+   - contesta en voz alta con subtítulos y la expresión que elige la IA, con los ojos «latiendo» al hablar.
+   Tocar el micrófono otra vez lo interrumpe. También puedes escribirle desde el panel.
+
+| Proveedor | Modelo por defecto | Notas |
+| --- | --- | --- |
+| Anthropic (Claude) | `claude-haiku-5-5` | Llamada directa desde el navegador (cabecera `anthropic-dangerous-direct-browser-access`) |
+| OpenAI | `gpt-6-luna` | Si da error de conexión (CORS), usa OpenRouter con «Compatible con OpenAI» |
+| Google Gemini | `gemini-3.5-flash-lite` | Clave de Google AI Studio |
+| Compatible con OpenAI | el que pongas | OpenRouter (`https://openrouter.ai/api/v1`), tu propio proxy, etc. Debe ser HTTPS |
+
+La IA sabe a quién tiene delante (si te ha reconocido), qué hora es y la personalidad que
+escribas en el panel. Recuerda los últimos 6 intercambios y empieza de cero si cambia la
+persona o pasan 5 minutos sin hablar. El reconocimiento de voz de Chrome necesita internet.
+
+> **Sobre la clave**: se guarda solo en el navegador del móvil, pero cualquier web publicada en
+> `eusebiomontero.github.io` comparte ese almacenamiento. Usa una clave con **límite de gasto**.
+> Si algún día quieres más seguridad, la opción es un proxy (Cloudflare Worker o la Raspberry)
+> que guarde la clave y configurarlo como «Compatible con OpenAI».
+
 ## Ajustes
 
 **Desliza el dedo desde el borde derecho** hacia el centro: el panel sale siguiendo el dedo
@@ -71,6 +102,7 @@ Los ajustes se guardan en el navegador.
 | Situación | Reacción |
 | --- | --- |
 | Te ve | Te sigue girando la «cabeza» en 3D, con pequeños movimientos sueltos |
+| Tocas el micrófono | Escucha (curioso), piensa (mira arriba) y contesta con voz y la expresión que elige la IA |
 | Apareces tras un rato sin verte | Se sorprende |
 | Te reconoce | Te saluda por tu nombre: emocionado, feliz, con un guiño o con corazones |
 | No te conoce | Pone cara de curiosidad y te pregunta cómo te llamas |
@@ -124,6 +156,10 @@ node --test tests/*.test.mjs
 | `js/tracker.js` | Cámara frontal y detección de caras con MediaPipe |
 | `js/recognizer.js` | Calcula la «huella» de una cara con face-api |
 | `js/people.js` | Personas conocidas, sus huellas y la comparación |
+| `js/ai.js` | Llamadas a cada proveedor de IA, lista de modelos y lectura de la respuesta |
+| `js/aiconfig.js` | Ajustes de la IA (proveedor, claves, modelo, voz) |
+| `js/conversation.js` | Instrucciones del robot para la IA e historial de la conversación |
+| `js/voice.js` | Escuchar (reconocimiento de voz) y hablar (síntesis de voz) |
 | `js/settings.js` | Ajustes guardados en el navegador |
 | `js/main.js` | Arranque, bucle de animación y panel de ajustes |
 | `sw.js`, `manifest.webmanifest` | Para instalarla como app |

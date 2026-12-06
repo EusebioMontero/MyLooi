@@ -40,6 +40,14 @@
 
   <button id="btn-panel" class="gear" aria-label="Ajustes">⚙</button>
 
+  <!-- Hablar con el robot (solo aparece si hay una IA configurada) -->
+  <button id="btn-talk" class="talk hidden" aria-label="Hablar con el robot">
+    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+
   <!-- Panel de ajustes y depuración -->
   <!-- Indicador del gesto: se ve un momento al tocar la pantalla -->
   <div id="edge-hint" class="edge-hint" aria-hidden="true"></div>
@@ -61,6 +69,40 @@
         <dt>Ánimo</dt><dd id="st-mood">—</dd>
       </dl>
       <canvas id="preview" width="240" height="180"></canvas>
+    </section>
+
+    <section>
+      <h3>Inteligencia artificial</h3>
+      <label class="row"><span>Proveedor</span><select id="ai-provider"></select></label>
+      <div id="ai-fields">
+        <label class="col" id="ai-url-row"><span>URL base de la API</span>
+          <input type="url" id="ai-url" placeholder="https://openrouter.ai/api/v1" autocomplete="off" spellcheck="false"></label>
+        <label class="col"><span>Clave API</span>
+          <input type="password" id="ai-key" autocomplete="off" spellcheck="false"></label>
+        <div class="col">
+          <span>Modelo</span>
+          <div class="ask-row">
+            <input type="text" id="ai-model" list="ai-models" autocomplete="off" spellcheck="false">
+            <button type="button" id="ai-list">Ver modelos</button>
+          </div>
+          <datalist id="ai-models"></datalist>
+        </div>
+        <label class="col"><span>Personalidad</span>
+          <textarea id="ai-personality" rows="3"></textarea></label>
+        <label class="row"><span>Voz</span><select id="ai-voice"></select></label>
+        <label class="col"><span>Tono de voz <output id="out-ai-pitch"></output></span>
+          <input type="range" id="ai-pitch" min="0.5" max="2" step="0.05"></label>
+        <label class="col"><span>Velocidad de voz <output id="out-ai-rate"></output></span>
+          <input type="range" id="ai-rate" min="0.6" max="1.6" step="0.05"></label>
+        <div class="buttons"><button type="button" id="ai-test">Probar</button></div>
+        <p class="note" id="ai-status"></p>
+        <form id="ai-typed" class="ask-row" autocomplete="off">
+          <input type="text" id="ai-text" placeholder="Escríbele algo…">
+          <button type="submit">Enviar</button>
+        </form>
+        <p class="note">Para hablarle, toca el micrófono abajo a la izquierda. La clave se guarda solo en
+          este móvil: usa una con límite de gasto.</p>
+      </div>
     </section>
 
     <section>
