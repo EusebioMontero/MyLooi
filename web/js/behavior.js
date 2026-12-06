@@ -1,3 +1,5 @@
+import { PROP_NAMES, PROP_DURATIONS } from './props.js';
+
 // "Cerebro" del robot: decide qué expresión poner y hacia dónde mirar
 // según lo que ve la cámara, a quién reconoce, si le tocas o le zarandean.
 
@@ -24,6 +26,31 @@ const JUMP_SIZE = 1.8;           // la cara crece o encoge este factor de golpe
 const SEARCH_MS = 7000;          // tras perder una cara, la busca con la mirada
 const GOODBYE_AFTER_MS = 2500;   // si no vuelves en este tiempo, se despide...
 const GOODBYE_MIN_KNOWN_MS = 8000; // ...pero solo si estuviste un rato
+
+// Objeto que acompaña a cada emoción al entrar en ella (ver props.js)
+const MOOD_PROPS = {
+  surprised: 'exclaim',
+  sad: 'tear',
+  angry: 'anger',
+  scared: 'sweat',
+  dizzy: 'stars',
+  love: 'hearts',
+  content: 'notes',
+};
+
+// Gestos que puede pedir la IA (en español) → gesto interno
+export const GESTURE_NAMES = {
+  beso: 'kiss',
+  oler: 'sniff',
+  musica: 'notes',
+  pregunta: 'question',
+  exclamacion: 'exclaim',
+  corazones: 'hearts',
+  lagrima: 'tear',
+  sudor: 'sweat',
+  enfado: 'anger',
+  estrellas: 'stars',
+};
 
 const rand = (min, max) => min + Math.random() * (max - min);
 const pick = (options) => {
@@ -104,6 +131,7 @@ export class Behavior {
     this.onSound = null;        // callback(nombre) para los efectos de sonido
 
     this.talk = null;          // conversación con la IA: { state, expr }
+    this.suppressPropsUntil = 0; // durante un gesto no se añaden objetos de la emoción
     this.taps = [];
     this.angryUntil = 0;
     this.petting = false;
@@ -198,6 +226,7 @@ export class Behavior {
     if (id.status !== 'unknown' && id.unknownSamples.length >= UNKNOWN_AFTER) {
       id.status = 'unknown';
       this.sequence([['surprised', 450], ['curious', 2500]], now);
+      this.prop('question', undefined, 450);
       this.sound('curious');
       if (this.onUnknown) this.onUnknown(id.unknownSamples);
     } else if (id.status === 'none') {
@@ -301,9 +330,53 @@ export class Behavior {
   // Conversación con la IA: 'listening' (escucha), 'thinking' (espera la
   // respuesta), 'speaking' (habla con la expresión que eligió la IA) o null
   setTalk(state, expr, now) {
+    const prev = this.talk ? this.talk.state : null;
+    if (prev !== state) {
+      if (prev === 'listening') this.unprop('ear');
+      if (prev === 'thinking') this.unprop('thought');
+      if (state === 'listening') this.prop('ear', null); // oreja mientras escucha
+      if (state === 'thinking') this.prop('thought', null); // bocadillo mientras piensa
+    }
     this.talk = state ? { state, expr: expr || 'happy' } : null;
     if (state) this.steps = null; // al acabar se respeta lo que venga después (p. ej. tristeza si falló)
     this.lastActivityAt = now;
+  }
+
+  // Gestos con objetos: 'kiss' (lanza un beso), 'sniff' (olfatea), o cualquier
+  // objeto de props.js ('question', 'notes', 'hearts'…). Acepta los nombres en
+  // español que usa la IA ('beso', 'oler'…).
+  gesture(name, now) {
+    const g = GESTURE_NAMES[name] || name;
+    if (g === 'kiss') {
+      if (!this.talk) this.sequence([['content', 1700]], now); // ojos cerrados, como al dar un beso
+      this.suppressPropsUntil = now + 1800;
+      this.prop('kiss');
+      this.sound('kiss');
+    } else if (g === 'sniff') {
+      if (!this.talk) {
+        this.sequence([['focused', 1900]], now);
+        this.eyes.setGaze(rand(-0.25, 0.25), 0.4); // mira hacia abajo, donde huele
+        this.eyes.gazeSpeed = 6;
+        this.nextLookAt = now + 1900;
+      }
+      this.suppressPropsUntil = now + 2000;
+      this.prop('nose');
+      this.sound('sniff');
+    } else if (PROP_NAMES.includes(g)) {
+      this.prop(g, PROP_DURATIONS[g] ?? 2500); // la oreja y el bocadillo, solo un rato
+    } else {
+      return false;
+    }
+    this.lastActivityAt = now;
+    return true;
+  }
+
+  prop(name, ms, delay = 0) {
+    if (this.eyes.showProp) this.eyes.showProp(name, ms, delay);
+  }
+
+  unprop(name) {
+    if (this.eyes.hideProp) this.eyes.hideProp(name);
   }
 
   // Fuerza una expresión durante un rato (botones del panel)
@@ -407,6 +480,7 @@ export class Behavior {
     }
 
     if (expr === 'sleeping' && this.mood !== 'sleeping') this.sound('sleep');
+    if (expr !== this.mood && MOOD_PROPS[expr] && now >= this.suppressPropsUntil) this.prop(MOOD_PROPS[expr]);
     this.mood = expr;
     this.eyes.setExpression(expr);
     this.eyes.zzz = expr === 'sleeping';
@@ -418,20 +492,29 @@ export class Behavior {
   }
 
   quirk(now) {
+    let choice;
     if (this.faceVisible) {
       const known = this.identity.status === 'known';
-      this.sequence(
-        known
-          ? pick([[35, [['wink', 700]]], [30, [['happy', 1200]]], [20, [['love', 1300]]], [15, [['curious', 1400]]]])
-          : pick([[50, [['curious', 1400]]], [30, [['suspicious', 1500]]], [20, [['happy', 1000]]]]),
-        now,
-      );
+      choice = known
+        ? pick([[30, [['wink', 700]]], [25, [['happy', 1200]]], [15, [['love', 1300]]], [20, 'kiss'], [10, [['curious', 1400]]]])
+        : pick([[35, 'curious?'], [25, [['suspicious', 1500]]], [40, 'sniff']]); // a un desconocido, lo huele
     } else {
+      choice = pick([[45, 'sniff'], [35, 'glance-curious'], [20, 'glance-suspicious']]);
+    }
+
+    if (Array.isArray(choice)) {
+      this.sequence(choice, now);
+    } else if (choice === 'curious?') {
+      this.sequence([['curious', 1400]], now);
+      this.prop('question');
+    } else if (choice.startsWith('glance-')) {
       // Sin nadie: echa un vistazo de reojo, con cara de curiosidad o desconfianza
-      this.sequence(pick([[60, [['curious', 1300]]], [40, [['suspicious', 1600]]]]), now);
+      this.sequence([[choice.slice(7), 1500]], now);
       this.eyes.setGaze(Math.random() < 0.5 ? -0.85 : 0.85, rand(-0.1, 0.1));
       this.eyes.gazeSpeed = 10;
       this.nextLookAt = now + 1600;
+    } else {
+      this.gesture(choice, now);
     }
   }
 

@@ -150,7 +150,8 @@ function openaiHeaders(cfg) {
 
 // La IA debe contestar {"decir": "…", "expresion": "…"}. Somos tolerantes:
 // aceptamos texto alrededor del JSON, nombres en inglés o texto sin JSON.
-export function parseReply(text, allowedExpressions) {
+// allowedGestures (opcional): si la IA añade un "gesto" de esa lista, se devuelve en gesture
+export function parseReply(text, allowedExpressions, allowedGestures = []) {
   const raw = String(text || '').trim();
   let obj = null;
   try {
@@ -171,5 +172,12 @@ export function parseReply(text, allowedExpressions) {
   say = String(say).replace(/\s+/g, ' ').trim();
   expression = String(expression).trim().toLowerCase();
   if (!allowedExpressions.includes(expression)) expression = 'happy';
-  return { say, expression };
+  const reply = { say, expression };
+  const gesture = obj ? obj.gesto ?? obj.gesture : null;
+  if (gesture) {
+    // "Música" → "musica", "lágrima" → "lagrima"
+    const g = String(gesture).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (allowedGestures.includes(g)) reply.gesture = g;
+  }
+  return reply;
 }

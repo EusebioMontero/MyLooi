@@ -510,6 +510,10 @@ async function talk(typed) {
     log.info(`IA ${aiConfig.provider}/${aiCfg().model}: respuesta en ${secs} s (${reply.expression})`);
 
     behavior.setTalk('speaking', reply.expression, performance.now());
+    if (reply.gesture) {
+      behavior.gesture(reply.gesture, performance.now());
+      log.info(`Gesto de la IA: ${reply.gesture}`);
+    }
     const voiceOptions = {
       pitch: aiConfig.pitch,
       rate: aiConfig.rate,
@@ -853,6 +857,32 @@ for (const name of EXPRESSION_NAMES) {
     });
   });
   $('expr-buttons').appendChild(btn);
+}
+
+const GESTURE_LABELS = {
+  kiss: 'Beso',
+  sniff: 'Oler',
+  ear: 'Oreja',
+  thought: 'Pensar',
+  question: '¿?',
+  exclaim: '¡!',
+  sweat: 'Sudor',
+  tear: 'Lágrima',
+  anger: 'Enfado',
+  notes: 'Música',
+  hearts: 'Corazones',
+  stars: 'Estrellas',
+};
+
+for (const [name, label] of Object.entries(GESTURE_LABELS)) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = label;
+  btn.addEventListener('click', () => {
+    chirps.unlock();
+    behavior.gesture(name, performance.now());
+  });
+  $('gesture-buttons').appendChild(btn);
 }
 
 function applySettings() {

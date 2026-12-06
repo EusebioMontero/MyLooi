@@ -118,10 +118,10 @@ Los ajustes se guardan en el navegador.
 | Situación | Reacción |
 | --- | --- |
 | Te ve | Te sigue girando la «cabeza» en 3D, con pequeños movimientos sueltos |
-| Tocas el micrófono | Escucha (curioso), piensa (mira arriba) y contesta con voz y la expresión que elige la IA |
+| Tocas el micrófono | Escucha (curioso, con una oreja al lado), piensa (mira arriba, con un bocadillo de pensar) y contesta con la expresión y, a veces, el gesto que elige la IA |
 | Apareces tras un rato sin verte | Se sorprende |
 | Te reconoce | Te saluda por tu nombre: emocionado, feliz, con un guiño o con corazones |
-| No te conoce | Pone cara de curiosidad y te pregunta cómo te llamas |
+| No te conoce | Pone cara de curiosidad, le sale una «?» y te pregunta cómo te llamas |
 | Cambia la persona que tiene delante | Lo nota (al recomprobar cada 3 s o por un salto brusco de la cara) y vuelve a reconocer |
 | Te vas | Entorna los ojos y te busca: gira hacia donde te fuiste y barre de lado a lado. Si estuviste un rato y no vuelves, se pone triste y dice «¡Adiós, …!» |
 | Estás lejos | Entorna los ojos para verte |
@@ -131,7 +131,7 @@ Los ajustes se guardan en el navegador.
 | Muchos toques seguidos | Se enfada: «¡Eh! ¡Para ya!» |
 | Dejas el dedo apoyado (caricia) | Pone cara de estar a gusto |
 | Zarandeas el móvil | Se asusta (tiembla) y luego se marea (espirales) |
-| De vez en cuando | Microgestos: guiños, curiosidad, miradas de reojo… |
+| De vez en cuando | Microgestos: guiños, curiosidad, miradas de reojo, te lanza un beso (si te conoce) o saca la nariz y olfatea (a un desconocido, o cuando no hay nadie) |
 | 15 s sin nadie | Se aburre y mira hacia abajo |
 | 30 s sin nadie | Le entra sueño |
 | 75 s sin nadie | Se duerme (Zzz). Si le despiertas tocándole, se molesta un poco |
@@ -139,6 +139,25 @@ Los ajustes se guardan en el navegador.
 Expresiones disponibles (puedes probarlas en **⚙ → Probar expresiones**): normal, feliz,
 emocionado, a gusto, enamorado, guiño, triste, enfadado, molesto, sorprendido, asustado,
 curioso, desconfiado, concentrado, aburrido, con sueño, dormido y mareado.
+
+### Gestos con objetos
+
+Además de los ojos, a veces aparecen objetos que dan pistas de lo que siente o hace
+(puedes probarlos en **⚙ → Probar gestos**):
+
+| Objeto | Cuándo sale |
+| --- | --- |
+| Boca que lanza un beso (y un corazón que vuela) | Microgesto con alguien conocido, o si lo pide la IA (`"gesto": "beso"`) |
+| Nariz que olfatea | Microgesto con un desconocido o sin nadie, o `"oler"` |
+| Oreja con ondas de sonido | Mientras te escucha |
+| Bocadillo de pensar | Mientras espera a la IA |
+| «?» / «!» | Ve a alguien que no conoce / se sorprende |
+| Lágrimas, gota de sudor, vena de enfado | Triste, asustado, enfadado |
+| Notas musicales, corazones, estrellas | A gusto (o le acaricias), enamorado, mareado |
+
+Cada objeto sale al **entrar** en la emoción, no todo el rato, y se dibuja con el mismo
+color y brillo que los ojos. La IA puede añadir a su respuesta un `"gesto"` opcional
+(beso, oler, musica, pregunta, exclamacion, corazones, lagrima, sudor, enfado, estrellas).
 
 ## Desarrollo
 
@@ -168,6 +187,7 @@ node --test tests/*.test.mjs
 | Archivo | Qué hace |
 | --- | --- |
 | `js/eyes.js` | Dibuja los ojos, las expresiones, el parpadeo y la mirada |
+| `js/props.js` | Objetos de los gestos: boca, oreja, nariz, bocadillo, lágrimas, notas… |
 | `js/behavior.js` | Decide expresión y hacia dónde mirar según lo que ve |
 | `js/tracker.js` | Cámara frontal y detección de caras con MediaPipe |
 | `js/recognizer.js` | Calcula la «huella» de una cara con face-api |

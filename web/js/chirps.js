@@ -127,6 +127,36 @@ export class Chirps {
     this._track(osc);
   }
 
+  // Soplido de ruido filtrado (para olfatear): ráfaga de "fff" en torno a freq Hz
+  noise(t, { dur, freq = 2500, q = 1.2, gain = 0.25 }) {
+    const c = this.ctx;
+    if (!c.createBuffer || !c.createBufferSource || !c.createBiquadFilter) return;
+    if (!this.noiseBuffer) {
+      const len = Math.round(c.sampleRate * 0.5);
+      this.noiseBuffer = c.createBuffer(1, len, c.sampleRate);
+      const data = this.noiseBuffer.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    }
+    const src = c.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    const filter = c.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(freq * 0.8, t);
+    filter.frequency.exponentialRampToValueAtTime(freq * 1.3, t + dur); // la inspiración "sube"
+    filter.Q.value = q;
+    const env = c.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(gain, t + dur * 0.35);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(filter);
+    filter.connect(env);
+    env.connect(this.master);
+    src.start(t);
+    src.stop(t + dur + 0.02);
+    this._track(src);
+  }
+
   _track(node) {
     this.active.add(node);
     node.onended = () => this.active.delete(node);
@@ -254,6 +284,15 @@ export class Chirps {
         break;
       case 'listen': // "te escucho"
         T(0, { f0: 1000, f1: 1500, dur: 0.09, gain: 0.18 });
+        break;
+      case 'kiss': // "mmm… ¡muac!"
+        T(0, { f0: 700, f1: 800, dur: 0.35, type: 'triangle', vib: 6, vibDepth: 0.02, gain: 0.14 });
+        T(0.42, { f0: 2600, f1: 900, dur: 0.06, gain: 0.3 });
+        T(0.5, { f0: 1500, f1: 2100, dur: 0.18, gain: 0.16 });
+        break;
+      case 'sniff': // tres inspiraciones cortas y un "¿mm?"
+        for (let i = 0; i < 3; i++) this.noise(t + i * 0.22, { dur: 0.15, freq: 2200 + i * 400, gain: 0.3 });
+        T(0.85, { f0: 900, f1: 1300, dur: 0.16, gain: 0.16 });
         break;
       default:
         break;

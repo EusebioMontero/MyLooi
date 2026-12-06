@@ -1,5 +1,5 @@
 // Conversación con la IA: monta las instrucciones del robot, recuerda los
-// últimos mensajes y convierte la respuesta en { say, expression }.
+// últimos mensajes y convierte la respuesta en { say, expression, gesture? }.
 
 import { chat, parseReply } from './ai.js';
 
@@ -29,6 +29,22 @@ const EXPRESSION_HINTS = {
 
 export const TALK_EXPRESSIONS = Object.keys(EXPRESSION_HINTS);
 
+// Gestos con objetos que la IA puede añadir (behavior.js los traduce)
+const GESTURE_HINTS = {
+  beso: 'lanzar un beso',
+  oler: 'olfatear algo',
+  musica: 'notas musicales',
+  pregunta: 'interrogación',
+  exclamacion: 'exclamación',
+  corazones: 'corazones',
+  lagrima: 'lágrima',
+  sudor: 'gota de sudor, apuro',
+  enfado: 'vena de enfado',
+  estrellas: 'estrellas, mareo o asombro',
+};
+
+export const TALK_GESTURES = Object.keys(GESTURE_HINTS);
+
 export function buildSystemPrompt({ personality, personName, faceVisible, now = new Date() }) {
   const who = personName
     ? `Ahora mismo tienes delante a ${personName}.`
@@ -47,6 +63,9 @@ export function buildSystemPrompt({ personality, personName, faceVisible, now = 
     'Responde SIEMPRE y SOLO con un objeto JSON, sin nada más:',
     '{"decir": "lo que vas a decir en voz alta", "expresion": "una de la lista"}',
     `Expresiones posibles: ${expressions}.`,
+    'Si encaja, puedes añadir "gesto" con un objeto que aparece junto a tus ojos, por ejemplo',
+    '{"decir": "¡Un beso para ti!", "expresion": "love", "gesto": "beso"}. Úsalo de vez en cuando, no siempre.',
+    `Gestos posibles: ${TALK_GESTURES.map((g) => `${g} (${GESTURE_HINTS[g]})`).join(', ')}.`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -75,13 +94,16 @@ export class Conversation {
     const system = buildSystemPrompt(context);
     const messages = [...this.messages, { role: 'user', content: text }];
     const raw = await chat(cfg, system, messages);
-    const reply = parseReply(raw, TALK_EXPRESSIONS);
+    const reply = parseReply(raw, TALK_EXPRESSIONS, TALK_GESTURES);
     if (!reply.say) throw new Error('La IA ha contestado vacío.');
 
     // Guardamos la respuesta en el mismo formato JSON para que la IA lo mantenga
     this.messages = [
       ...messages,
-      { role: 'assistant', content: JSON.stringify({ decir: reply.say, expresion: reply.expression }) },
+      {
+        role: 'assistant',
+        content: JSON.stringify({ decir: reply.say, expresion: reply.expression, ...(reply.gesture && { gesto: reply.gesture }) }),
+      },
     ].slice(-MAX_MESSAGES);
     return reply;
   }

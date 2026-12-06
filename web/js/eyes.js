@@ -42,6 +42,8 @@ function targetFor(name, side) {
   return { ...BASE, ...common, ...(side < 0 ? l : r) };
 }
 
+import { drawProps, PROP_DURATIONS } from './props.js';
+
 const MAX_DPR = 1.5; // más resolución no se nota y gasta batería
 
 // Efecto 3D: la cabeza es una esfera y los ojos van pegados a su superficie.
@@ -122,6 +124,7 @@ export class Eyes {
     this.time = 0;
     this.zzz = false;
     this.caption = null; // { text, from, until }
+    this.props = new Map(); // objetos que acompañan a los ojos (boca, oreja, "?"…)
     this.lift = 0;       // subir los ojos (fracción de alto), p. ej. con el formulario abierto
     this.liftCur = 0;
 
@@ -177,6 +180,18 @@ export class Eyes {
   // Pequeño salto (por ejemplo, cuando le tocas)
   bounce(strength = 1) {
     this.bounceV -= 0.9 * strength;
+  }
+
+  // Muestra un objeto (ver props.js). ms: duración (null = hasta hideProp).
+  // delay: retraso en ms antes de aparecer.
+  showProp(name, ms = undefined, delay = 0) {
+    const now = performance.now();
+    const dur = ms === undefined ? PROP_DURATIONS[name] : ms;
+    this.props.set(name, { from: now + delay, until: dur == null ? Infinity : now + delay + dur });
+  }
+
+  hideProp(name) {
+    this.props.delete(name);
   }
 
   // Texto corto bajo los ojos, p. ej. "¡Hola, Eusebio!"
@@ -299,6 +314,13 @@ export class Eyes {
       const y = cy + ey + shakeY - hop;
       this.drawEye(o, x, y, w, h, side, e);
       centers.push({ x, y });
+    }
+
+    // Objetos (boca, oreja, nariz, símbolos…) en el mismo lienzo, para que brillen igual
+    if (this.props.size) {
+      const [l, r] = centers;
+      const L = { left: l, right: r, cx: (l.x + r.x) / 2, cy: (l.y + r.y) / 2, bw: baseW, bh: baseH, W, H, color: this.color };
+      drawProps(o, this.props, L, performance.now());
     }
 
     ctx.fillStyle = '#000';
