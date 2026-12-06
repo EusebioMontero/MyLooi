@@ -1,4 +1,5 @@
-// Personas conocidas y sus huellas faciales, guardadas solo en este navegador.
+// Personas conocidas, sus huellas faciales y una foto pequeña (avatar),
+// guardadas solo en este navegador.
 
 const KEY = 'mylooi.people.v1';
 const MAX_SAMPLES = 12; // por persona: guardamos las más recientes
@@ -47,8 +48,9 @@ export class People {
     return this.list.find((p) => normalize(p.name) === n) || null;
   }
 
-  // Si ya existe alguien con ese nombre, le añade las muestras
-  addSamples(name, descriptors) {
+  // Si ya existe alguien con ese nombre, le añade las muestras.
+  // photo (opcional): data URL de su cara; solo se pone si aún no tiene.
+  addSamples(name, descriptors, photo = null) {
     let person = this.findByName(name);
     if (!person) {
       person = {
@@ -64,6 +66,7 @@ export class People {
     if (person.samples.length > MAX_SAMPLES) {
       person.samples = person.samples.slice(-MAX_SAMPLES);
     }
+    if (photo && !person.photo) person.photo = photo;
     this.save();
     return person;
   }

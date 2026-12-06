@@ -29,10 +29,16 @@
 
   <!-- Aparece cuando ve una cara que no conoce -->
   <form id="ask" class="ask hidden" autocomplete="off">
-    <p>No te conozco. ¿Cómo te llamas?</p>
-    <div class="ask-row">
-      <input id="ask-name" type="text" maxlength="24" placeholder="Tu nombre" enterkeyhint="done" autocapitalize="words">
-      <button type="submit">Guardar</button>
+    <div class="ask-main">
+      <!-- Foto del momento en que te ha visto -->
+      <img id="ask-photo" class="ask-photo hidden" alt="Tu cara cuando te ha visto">
+      <div class="ask-body">
+        <p>No te conozco. ¿Cómo te llamas?</p>
+        <div class="ask-row">
+          <input id="ask-name" type="text" maxlength="24" placeholder="Tu nombre" enterkeyhint="done" autocapitalize="words">
+          <button type="submit">Guardar</button>
+        </div>
+      </div>
     </div>
     <button type="button" id="ask-later" class="link">Ahora no</button>
   </form>

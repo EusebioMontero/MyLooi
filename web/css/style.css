@@ -205,6 +205,25 @@ select, .buttons button, .secondary {
   text-align: center;
 }
 .ask p { margin: 0 0 10px; font-size: 16px; }
+.ask-main { display: flex; align-items: center; gap: 12px; }
+.ask-body { flex: 1; min-width: 0; }
+.ask.with-photo .ask-body { text-align: left; }
+.ask-photo {
+  flex: none;
+  width: 84px;
+  height: 84px;
+  border: 2px solid var(--accent);
+  border-radius: 14px;
+  object-fit: cover;
+  background: #0b0d10;
+  animation: snap 0.7s ease-out;
+}
+/* "Flash" de cámara al aparecer la foto */
+@keyframes snap {
+  0% { filter: brightness(3.5); transform: scale(1.25) rotate(-6deg); }
+  60% { filter: brightness(1.1); transform: scale(0.97) rotate(1deg); }
+  100% { filter: none; transform: none; }
+}
 .ask-row { display: flex; gap: 8px; }
 input[type="text"], input[type="password"], input[type="url"], textarea {
   flex: 1;
@@ -286,6 +305,20 @@ textarea { resize: vertical; font-family: inherit; line-height: 1.4; }
   border-bottom: 1px solid var(--line);
 }
 .people li span { flex: 1; }
+.avatar {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  background: #0b0d10;
+  color: var(--accent);
+  font-weight: 700;
+  line-height: 34px;
+  text-align: center;
+}
+.people li span.avatar { flex: none; }
 .people li small { color: var(--muted); }
 .people li button {
   min-height: 32px;

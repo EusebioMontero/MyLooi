@@ -36,7 +36,8 @@ después tira de caché.
 
 ## Reconocer personas
 
-1. Cuando ve una cara que no conoce, aparece abajo **«No te conozco. ¿Cómo te llamas?»**.
+1. Cuando ve una cara que no conoce, aparece abajo **«No te conozco. ¿Cómo te llamas?»**, con una
+   **foto del momento en que te ha visto** (con un pequeño «flash»), para que sepas a quién pregunta.
 2. Escribe tu nombre y pulsa **Guardar**. Mientras el formulario está abierto va guardando
    muestras de tu cara, y te contesta «¡Encantado, …!».
 3. La próxima vez que te vea te dirá «¡Hola, …!».
@@ -46,8 +47,9 @@ después tira de caché.
   (guarda las 12 más recientes). También puedes hacerlo en **⚙ → Personas → Aprender cara**.
 - En **⚙ → Personas** ves la lista, puedes borrar a alguien (toca dos veces **Borrar**) y ajustar
   la **Tolerancia**: más baja es más estricta (menos confusiones, pero a veces no te reconoce).
-- No guarda fotos: solo una «huella» de 128 números por muestra, en el navegador del móvil.
-  No se sube a ningún sitio.
+- Guarda una «huella» de 128 números por muestra y **una foto pequeña** (160×160, unos 6 KB) que se
+  ve como avatar en **⚙ → Personas**. Si la persona ya tenía foto, no la cambia. Todo se queda en el
+  navegador del móvil: no se sube a ningún sitio ni se envía a la IA. Al borrar a alguien se borra su foto.
 
 ## Hablar con la IA
 
@@ -191,7 +193,8 @@ node --test tests/*.test.mjs
 | `js/behavior.js` | Decide expresión y hacia dónde mirar según lo que ve |
 | `js/tracker.js` | Cámara frontal y detección de caras con MediaPipe |
 | `js/recognizer.js` | Calcula la «huella» de una cara con face-api |
-| `js/people.js` | Personas conocidas, sus huellas y la comparación |
+| `js/people.js` | Personas conocidas, sus huellas, su foto y la comparación |
+| `js/snapshot.js` | Foto de la cara (recorte cuadrado en espejo) para el formulario y los avatares |
 | `js/ai.js` | Llamadas a cada proveedor de IA, lista de modelos y lectura de la respuesta |
 | `js/aiconfig.js` | Ajustes de la IA (proveedor, claves, modelo, voz) |
 | `js/conversation.js` | Instrucciones del robot para la IA e historial de la conversación |

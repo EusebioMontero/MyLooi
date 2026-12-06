@@ -2,6 +2,7 @@ import { Eyes, EXPRESSION_NAMES } from './eyes.js';
 import { Behavior, MOOD_LABELS } from './behavior.js';
 import { FaceTracker } from './tracker.js';
 import { Recognizer } from './recognizer.js';
+import { snapshot } from './snapshot.js';
 import { People } from './people.js';
 import { loadSettings, saveSettings, resetSettings } from './settings.js';
 import { PROVIDERS, isConfigured, listModels } from './ai.js';
@@ -278,9 +279,10 @@ async function recognizeTick() {
   }
 }
 
-// Toma n huellas de la cara que tenga delante (máx. 12 s)
+// Toma n huellas de la cara que tenga delante (máx. 12 s) y una foto
 async function captureSamples(n, onProgress) {
   const samples = [];
+  let photo = null;
   const end = performance.now() + 12000;
   capturing = true;
   try {
@@ -290,6 +292,7 @@ async function captureSamples(n, onProgress) {
         const d = await recognizer.describe(face.box);
         if (d) {
           samples.push(d);
+          if (!photo) photo = snapshot($('cam'), face.box);
           if (onProgress) onProgress(samples.length);
           await sleep(350); // entre muestras, para que varíen un poco
           continue;
@@ -300,7 +303,7 @@ async function captureSamples(n, onProgress) {
   } finally {
     capturing = false;
   }
-  return samples;
+  return { samples, photo };
 }
 
 // --- Formulario "¿Cómo te llamas?" ------------------------------------------
@@ -308,12 +311,20 @@ async function captureSamples(n, onProgress) {
 const ASK_COOLDOWN_MS = 3 * 60 * 1000; // tras "Ahora no", no vuelve a preguntar en 3 min
 const ASK_TIMEOUT_MS = 25000;          // si nadie lo toca, se cierra solo
 let askSamples = null;
+let askPhoto = null; // foto del momento en que vio al desconocido
 let askCooldownUntil = 0;
 let askTimer = null;
 
 behavior.onUnknown = (samples) => {
   if (performance.now() < askCooldownUntil || panelOpen || capturing || isAskOpen()) return;
   askSamples = samples; // sigue llenándose mientras la cara esté delante
+  const face = tracker.last;
+  askPhoto = face && face.found ? snapshot($('cam'), face.box) : null;
+  const img = $('ask-photo');
+  if (askPhoto) img.src = askPhoto;
+  img.classList.toggle('hidden', !askPhoto);
+  $('ask').classList.toggle('with-photo', !!askPhoto);
+  if (askPhoto) log.info('Foto del desconocido tomada para el formulario');
   $('ask-name').value = '';
   $('ask').classList.remove('hidden');
   eyes.lift = 0.16; // sube los ojos para que el formulario no los tape
@@ -339,6 +350,8 @@ function closeAsk() {
   $('ask-name').blur();
   eyes.lift = 0;
   askSamples = null;
+  askPhoto = null;
+  $('ask-photo').removeAttribute('src');
 }
 
 $('ask-name').addEventListener('input', armAskTimeout);
@@ -356,10 +369,13 @@ $('ask').addEventListener('submit', async (event) => {
     return;
   }
   let samples = (askSamples || []).slice();
+  let photo = askPhoto;
   closeAsk();
   if (samples.length < 3) {
     eyes.say('Mírame un momento…', 4000);
-    samples = samples.concat(await captureSamples(3 - samples.length));
+    const more = await captureSamples(3 - samples.length);
+    samples = samples.concat(more.samples);
+    photo = photo || more.photo;
   }
   if (!samples.length) {
     eyes.say('No te he visto bien', 2500);
@@ -367,7 +383,7 @@ $('ask').addEventListener('submit', async (event) => {
     return;
   }
   const known = !!people.findByName(name);
-  const person = people.addSamples(name, samples);
+  const person = people.addSamples(name, samples, photo);
   renderPeople();
   log.info(`${known ? 'Más muestras para' : 'Nueva persona:'} ${person.name} (${person.samples.length} muestras)`);
   behavior.setKnown(person, performance.now(), known ? `¡Hola otra vez, ${person.name}!` : `¡Encantado, ${person.name}!`);
@@ -386,7 +402,7 @@ $('teach').addEventListener('submit', async (event) => {
   }
   $('teach-name').blur();
   teachStatus.textContent = 'Mira a la cámara… 0/5';
-  const samples = await captureSamples(5, (n) => {
+  const { samples, photo } = await captureSamples(5, (n) => {
     teachStatus.textContent = `Mira a la cámara… ${n}/5`;
   });
   if (samples.length < 2) {
@@ -394,7 +410,7 @@ $('teach').addEventListener('submit', async (event) => {
     log.warn(`No se pudo aprender la cara de ${name}`);
     return;
   }
-  const person = people.addSamples(name, samples);
+  const person = people.addSamples(name, samples, photo);
   $('teach-name').value = '';
   renderPeople();
   teachStatus.textContent = `Aprendida la cara de ${person.name} (${person.samples.length} muestras).`;
@@ -414,10 +430,21 @@ function renderPeople() {
   }
   for (const person of people.list) {
     const li = document.createElement('li');
+    let avatar;
+    if (person.photo) {
+      avatar = document.createElement('img');
+      avatar.src = person.photo;
+      avatar.alt = '';
+    } else {
+      avatar = document.createElement('span'); // sin foto: la inicial
+      avatar.textContent = person.name.charAt(0).toUpperCase();
+    }
+    avatar.className = 'avatar';
     const name = document.createElement('span');
     name.textContent = person.name;
     const count = document.createElement('small');
-    count.textContent = `${person.samples.length} muestras`;
+    const n = person.samples.length;
+    count.textContent = `${n} muestra${n === 1 ? '' : 's'}`;
     const del = document.createElement('button');
     del.type = 'button';
     del.textContent = 'Borrar';
@@ -441,7 +468,7 @@ function renderPeople() {
       }
       renderPeople();
     });
-    li.append(name, count, del);
+    li.append(avatar, name, count, del);
     ul.appendChild(li);
   }
 }
