@@ -111,7 +111,30 @@ html, body {
   z-index: 30;
   touch-action: pan-y;
   font-size: 14px;
+  /* Cerrado: fuera de la pantalla por la derecha. Se abre deslizando. */
+  transform: translateX(105%);
+  transition: transform 0.25s ease-out;
+  will-change: transform;
 }
+.panel.open { transform: translateX(0); }
+.panel.dragging { transition: none; } /* mientras lo arrastras, sigue al dedo sin retraso */
+
+/* Rayita en el borde derecho que indica dónde deslizar */
+.edge-hint {
+  position: fixed;
+  top: 50%;
+  right: 3px;
+  width: 4px;
+  height: 64px;
+  margin-top: -32px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.4s;
+  pointer-events: none;
+  z-index: 15;
+}
+.edge-hint.visible { opacity: 0.45; }
 .panel header {
   display: flex;
   align-items: center;

@@ -145,21 +145,63 @@ document.addEventListener('visibilitychange', () => {
 // Toques en la cara
 
 const PET_AFTER_MS = 700; // dedo apoyado este tiempo = caricia
+const EDGE_PX = 32;       // franja del borde derecho donde empieza el gesto del panel
+const SWIPE_PX = 60;      // lo que hay que arrastrar para abrir o cerrar el panel
+const MOVE_PX = 10;       // más que esto ya no es un toque, es un arrastre
 let petTimer = null;
+let gesture = null;       // { id, x, y, fromEdge, dragging }
 
-$('face').addEventListener('pointerdown', () => {
+// Un toque normal en la cara: reacción, caricia si se mantiene, pantalla completa
+function touchFace() {
   behavior.onTouch(performance.now());
   showGear();
   if (started && !document.fullscreenElement) goFullscreen();
   clearTimeout(petTimer);
   petTimer = setTimeout(() => behavior.onPet(true, performance.now()), PET_AFTER_MS);
+}
+
+$('face').addEventListener('pointerdown', (ev) => {
+  // Con el panel abierto, tocar la cara solo lo cierra
+  if (panelOpen) {
+    setPanel(false);
+    return;
+  }
+  $('face').setPointerCapture(ev.pointerId); // seguir el dedo aunque pase por encima del panel
+  const fromEdge = ev.clientX >= window.innerWidth - EDGE_PX;
+  gesture = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, fromEdge, dragging: false };
+  // Si empieza en el borde puede ser el gesto del panel: el toque se decide al soltar
+  if (!fromEdge) touchFace();
 });
 
-for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
-  $('face').addEventListener(type, () => {
+$('face').addEventListener('pointermove', (ev) => {
+  if (!gesture || ev.pointerId !== gesture.id) return;
+  const dx = ev.clientX - gesture.x;
+  const dy = ev.clientY - gesture.y;
+  if (Math.hypot(dx, dy) > MOVE_PX) clearTimeout(petTimer); // se mueve: no es una caricia
+  if (gesture.fromEdge && (gesture.dragging || (dx < -MOVE_PX && Math.abs(dx) > Math.abs(dy)))) {
+    gesture.dragging = true;
+    dragPanel(-dx); // el panel sale siguiendo el dedo
+  }
+});
+
+function endFaceGesture(ev) {
+  clearTimeout(petTimer);
+  behavior.onPet(false, performance.now());
+  if (!gesture || ev.pointerId !== gesture.id) return;
+  const g = gesture;
+  gesture = null;
+  const dx = ev.clientX - g.x;
+  const dy = ev.clientY - g.y;
+  if (g.dragging) {
+    setPanel(ev.type === 'pointerup' && -dx >= SWIPE_PX);
+  } else if (g.fromEdge && ev.type === 'pointerup' && Math.hypot(dx, dy) <= MOVE_PX) {
+    touchFace(); // era un toque en el borde, no un gesto
     clearTimeout(petTimer);
-    behavior.onPet(false, performance.now());
-  });
+  }
+}
+
+for (const type of ['pointerup', 'pointercancel']) {
+  $('face').addEventListener(type, endFaceGesture);
 }
 
 // Si zarandean el móvil (o lo cogen de golpe), se asusta y luego se marea
@@ -179,8 +221,12 @@ window.addEventListener('devicemotion', (event) => {
 let gearTimer = null;
 function showGear() {
   $('btn-panel').classList.add('visible');
+  $('edge-hint').classList.add('visible');
   clearTimeout(gearTimer);
-  gearTimer = setTimeout(() => $('btn-panel').classList.remove('visible'), 4000);
+  gearTimer = setTimeout(() => {
+    $('btn-panel').classList.remove('visible');
+    $('edge-hint').classList.remove('visible');
+  }, 4000);
 }
 
 // ---------------------------------------------------------------------------
@@ -370,17 +416,66 @@ function renderPeople() {
 // ---------------------------------------------------------------------------
 // Panel de ajustes
 
+// Se abre deslizando desde el borde derecho (o con ⚙) y se cierra deslizando
+// hacia la derecha, con ✕ o tocando la cara.
+
 $('btn-panel').addEventListener('click', () => setPanel(true));
 $('btn-close').addEventListener('click', () => setPanel(false));
 
 function setPanel(open) {
+  const panel = $('panel');
+  const wasOpen = panelOpen;
   panelOpen = open;
-  $('panel').classList.toggle('hidden', !open);
-  if (open) {
+  panel.classList.remove('dragging');
+  panel.style.transform = ''; // la posición final la pone el CSS, con animación
+  panel.classList.toggle('open', open);
+  if (open && !wasOpen) {
     renderPeople();
     updateStatus();
     drawPreview();
   }
+}
+
+// Coloca el panel según el dedo. shown = cuántos píxeles se ven del panel.
+function dragPanel(shown) {
+  const panel = $('panel');
+  const width = panel.offsetWidth;
+  const visible = Math.max(0, Math.min(width, shown));
+  panel.classList.add('dragging');
+  panel.style.transform = `translateX(${width - visible}px)`;
+}
+
+// Arrastrar el panel abierto hacia la derecha lo cierra.
+// Los controles (deslizadores, botones…) no inician el gesto.
+let panelGesture = null;
+
+$('panel').addEventListener('pointerdown', (ev) => {
+  if (ev.target.closest('input, select, button, textarea')) return;
+  panelGesture = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, dragging: false };
+});
+
+$('panel').addEventListener('pointermove', (ev) => {
+  const g = panelGesture;
+  if (!g || ev.pointerId !== g.id) return;
+  const dx = ev.clientX - g.x;
+  const dy = ev.clientY - g.y;
+  if (!g.dragging && dx > MOVE_PX && dx > Math.abs(dy)) {
+    g.dragging = true;
+    $('panel').setPointerCapture(ev.pointerId);
+  }
+  if (g.dragging) dragPanel($('panel').offsetWidth - dx);
+});
+
+function endPanelGesture(ev) {
+  const g = panelGesture;
+  if (!g || ev.pointerId !== g.id) return;
+  panelGesture = null;
+  // pointercancel = el navegador se ha quedado el gesto para hacer scroll
+  if (g.dragging) setPanel(!(ev.type === 'pointerup' && ev.clientX - g.x >= SWIPE_PX));
+}
+
+for (const type of ['pointerup', 'pointercancel']) {
+  $('panel').addEventListener(type, endPanelGesture);
 }
 
 const CONTROLS = [

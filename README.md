@@ -48,7 +48,10 @@ después tira de caché.
 
 ## Ajustes
 
-Toca la pantalla y aparece **⚙** arriba a la derecha. El panel muestra la cámara con el recuadro
+**Desliza el dedo desde el borde derecho** hacia el centro: el panel sale siguiendo el dedo
+(al tocar la pantalla se ve una rayita en ese borde que lo recuerda). También puedes tocar **⚙**
+arriba a la derecha. Para cerrarlo, deslízalo hacia la derecha, toca **✕** o toca la cara.
+El panel muestra la cámara con el recuadro
 de la cara detectada, las detecciones por segundo y el ánimo del robot.
 
 | Si pasa esto… | Prueba esto |
