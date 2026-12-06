@@ -14,6 +14,8 @@ export const DEFAULTS = Object.freeze({
   depth3d: 1,         // efecto 3D al mirar a los lados (0 = ojos planos)
   glint: true,        // reflejo de luz en los ojos
   color: '#38e1ff',
+  volume: 0.8,         // volumen de los silbidos
+  sfx: true,           // pitidos en las reacciones (saludar, toques, sustos…)
   recogThreshold: 0.5, // tolerancia al reconocer: más alto = acepta parecidos más lejanos
 });
 

@@ -7,22 +7,36 @@ const KEY = 'mylooi.ai.v1';
 export const DEFAULT_PERSONALITY =
   'Eres juguetón, curioso y cariñoso. Te encanta hacer preguntas y contar curiosidades.';
 
+export const CHIRPS = 'chirps'; // valor de voiceURI para los silbidos robóticos
+const VERSION = 2;
+
 const DEFAULTS = {
+  version: VERSION,
   provider: 'none',
   keys: {},      // { anthropic: 'sk-ant-…', … }
   models: {},    // { anthropic: 'claude-haiku-5-5', … }
   baseUrl: '',   // solo para «Compatible con OpenAI»
   personality: DEFAULT_PERSONALITY,
-  voiceURI: '',  // voz del sintetizador (vacío = la primera en español)
-  pitch: 1.3,    // tono de la voz (más alto = más «robotito»)
-  rate: 1.05,    // velocidad
+  // 'chirps' = silbidos robóticos; '' = voz sintética automática en español;
+  // cualquier otro valor = una voz concreta del sintetizador
+  voiceURI: CHIRPS,
+  pitch: 1,      // tono (en los silbidos, 1 = normal)
+  rate: 1,       // velocidad
 };
 
 export function loadAiConfig() {
   try {
     const raw = localStorage.getItem(KEY);
     const data = raw ? JSON.parse(raw) : {};
-    return { ...DEFAULTS, ...data, keys: { ...(data.keys || {}) }, models: { ...(data.models || {}) } };
+    const config = { ...DEFAULTS, ...data, keys: { ...(data.keys || {}) }, models: { ...(data.models || {}) } };
+    if (!data.version || data.version < 2) {
+      // Versión 2: la voz por defecto pasa a ser de silbidos robóticos
+      config.voiceURI = CHIRPS;
+      config.pitch = 1;
+      config.rate = 1;
+    }
+    config.version = VERSION;
+    return config;
   } catch (err) {
     return { ...DEFAULTS, keys: {}, models: {} };
   }

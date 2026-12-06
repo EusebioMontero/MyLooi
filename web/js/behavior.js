@@ -101,6 +101,7 @@ export class Behavior {
     this.scan = null;           // posiciones del barrido al buscar
     this.goodbye = null;        // { name, at }: despedida pendiente
     this.onUnknown = null;      // callback(samples) cuando confirma un desconocido
+    this.onSound = null;        // callback(nombre) para los efectos de sonido
 
     this.talk = null;          // conversación con la IA: { state, expr }
     this.taps = [];
@@ -135,6 +136,7 @@ export class Behavior {
     if (!wasVisible) {
       if (this.mood === 'sleeping' || this.mood === 'sleepy') {
         this.sequence([['surprised', 700], ['happy', 1600]], now);
+        this.sound('wake');
       } else if (absentFor > GREET_AFTER_MS) {
         // Con reconocimiento, la alegría llega cuando sabe quién eres
         this.sequence(this.recognition ? [['surprised', 450]] : [['surprised', 450], ['happy', 1400]], now);
@@ -196,6 +198,7 @@ export class Behavior {
     if (id.status !== 'unknown' && id.unknownSamples.length >= UNKNOWN_AFTER) {
       id.status = 'unknown';
       this.sequence([['surprised', 450], ['curious', 2500]], now);
+      this.sound('curious');
       if (this.onUnknown) this.onUnknown(id.unknownSamples);
     } else if (id.status === 'none') {
       id.status = 'checking';
@@ -226,7 +229,12 @@ export class Behavior {
     );
     this.eyes.bounce(0.7);
     this.eyes.say(text, 2600);
+    this.sound('greet');
     this.lastActivityAt = now;
+  }
+
+  sound(name) {
+    if (this.onSound) this.onSound(name);
   }
 
   // ---------------------------------------------------------------------
@@ -240,18 +248,23 @@ export class Behavior {
     if (this.mood === 'sleeping' || this.mood === 'sleepy') {
       // Le has despertado: primero susto y luego un poco de mal humor
       this.sequence([['surprised', 600], ['annoyed', 1100]], now);
+      this.sound('wake');
     } else if (now < this.angryUntil) {
       // Sigues dándole: sigue enfadado
       this.sequence([['angry', 1500], ['annoyed', 900]], now);
       this.angryUntil = now + 1500;
+      this.sound('angry');
     } else if (this.taps.length >= 8) {
       this.sequence([['angry', 2200], ['annoyed', 900]], now);
       this.eyes.say('¡Eh! ¡Para ya!', 1800);
       this.angryUntil = now + 2200;
       this.taps = [];
+      this.sound('angry');
     } else if (quick >= 3) {
       this.sequence([['love', 2200]], now);
+      if (quick === 3) this.sound('love');
     } else {
+      this.sound('touch');
       this.sequence(
         pick([
           [45, [['happy', 1400]]],
@@ -279,6 +292,7 @@ export class Behavior {
     if (!this.shake.active) {
       this.shake.active = true;
       this.shake.since = now;
+      this.sound('scared');
     }
     this.shake.lastAt = now;
     this.lastActivityAt = now;
@@ -333,6 +347,7 @@ export class Behavior {
     if (this.goodbye && !this.faceVisible && now - this.goodbye.at > GOODBYE_AFTER_MS) {
       this.sequence([['sad', 2200]], now);
       this.eyes.say(`¡Adiós, ${this.goodbye.name}!`, 1800);
+      this.sound('bye');
       this.goodbye = null;
     }
 
@@ -343,6 +358,7 @@ export class Behavior {
         this.shake.active = false;
         const lasted = this.shake.lastAt - this.shake.since;
         this.sequence(lasted > 600 ? [['dizzy', 2600], ['annoyed', 900]] : [['surprised', 600]], now);
+        if (lasted > 600) this.sound('dizzy');
       } else {
         shaking = now - this.shake.since > 150;
       }
@@ -390,6 +406,7 @@ export class Behavior {
       this.nextQuirkAt = now + rand(12000, 30000);
     }
 
+    if (expr === 'sleeping' && this.mood !== 'sleeping') this.sound('sleep');
     this.mood = expr;
     this.eyes.setExpression(expr);
     this.eyes.zzz = expr === 'sleeping';

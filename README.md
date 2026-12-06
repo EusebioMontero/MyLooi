@@ -77,6 +77,22 @@ persona o pasan 5 minutos sin hablar. El reconocimiento de voz de Chrome necesit
 > Si algún día quieres más seguridad, la opción es un proxy (Cloudflare Worker o la Raspberry)
 > que guarde la clave y configurarlo como «Compatible con OpenAI».
 
+### Voz: silbidos robóticos
+
+Por defecto el robot no habla con palabras: contesta con **silbidos y pitidos** sintetizados
+(Web Audio API, `js/chirps.js`) y el texto se lee en los subtítulos. Cada frase suena según sus
+sílabas y la emoción que elige la IA: contento es agudo y rápido, triste grave y lento,
+enfadado áspero… y las preguntas acaban subiendo. En **Voz** puedes volver a la voz sintética.
+También pita en las reacciones (saludar, toques, sustos, mareo, dormirse, despedirse);
+se quita en **⚙ → Sonido**.
+
+## Registro
+
+Los mensajes (cámara, detección, reconocimiento, respuestas de la IA, errores) no salen en
+pantalla: se guardan en **⚙ → Registro**, con la hora. Si hay un error nuevo, ⚙ muestra un
+punto rojo y la rayita del borde se pone roja. **Copiar** copia todo el registro (útil para
+mandarlo cuando algo falla).
+
 ## Ajustes
 
 **Desliza el dedo desde el borde derecho** hacia el centro: el panel sale siguiendo el dedo
@@ -160,6 +176,8 @@ node --test tests/*.test.mjs
 | `js/aiconfig.js` | Ajustes de la IA (proveedor, claves, modelo, voz) |
 | `js/conversation.js` | Instrucciones del robot para la IA e historial de la conversación |
 | `js/voice.js` | Escuchar (reconocimiento de voz) y hablar (síntesis de voz) |
+| `js/chirps.js` | Silbidos robóticos y efectos de sonido (Web Audio API) |
+| `js/log.js` | Registro de mensajes del panel |
 | `js/settings.js` | Ajustes guardados en el navegador |
 | `js/main.js` | Arranque, bucle de animación y panel de ajustes |
 | `sw.js`, `manifest.webmanifest` | Para instalarla como app |

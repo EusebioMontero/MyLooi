@@ -26,7 +26,6 @@
     </div>
   </div>
 
-  <div id="toast" class="toast hidden" role="status"></div>
 
   <!-- Aparece cuando ve una cara que no conoce -->
   <form id="ask" class="ask hidden" autocomplete="off">
@@ -72,6 +71,15 @@
     </section>
 
     <section>
+      <h3>Registro</h3>
+      <ol id="log-list" class="log" aria-live="polite"></ol>
+      <div class="buttons">
+        <button type="button" id="log-copy">Copiar</button>
+        <button type="button" id="log-clear">Borrar</button>
+      </div>
+    </section>
+
+    <section>
       <h3>Inteligencia artificial</h3>
       <label class="row"><span>Proveedor</span><select id="ai-provider"></select></label>
       <div id="ai-fields">
@@ -90,9 +98,9 @@
         <label class="col"><span>Personalidad</span>
           <textarea id="ai-personality" rows="3"></textarea></label>
         <label class="row"><span>Voz</span><select id="ai-voice"></select></label>
-        <label class="col"><span>Tono de voz <output id="out-ai-pitch"></output></span>
+        <label class="col"><span>Tono <output id="out-ai-pitch"></output></span>
           <input type="range" id="ai-pitch" min="0.5" max="2" step="0.05"></label>
-        <label class="col"><span>Velocidad de voz <output id="out-ai-rate"></output></span>
+        <label class="col"><span>Velocidad <output id="out-ai-rate"></output></span>
           <input type="range" id="ai-rate" min="0.6" max="1.6" step="0.05"></label>
         <div class="buttons"><button type="button" id="ai-test">Probar</button></div>
         <p class="note" id="ai-status"></p>
@@ -113,7 +121,7 @@
         <input id="teach-name" type="text" maxlength="24" placeholder="Nombre" autocapitalize="words">
         <button type="submit">Aprender cara</button>
       </form>
-      <p class="note">Ponte delante de la cámara. Si el nombre ya existe, se añaden muestras a esa persona.</p>
+      <p class="note" id="teach-status">Ponte delante de la cámara. Si el nombre ya existe, se añaden muestras a esa persona.</p>
       <label class="col"><span>Tolerancia al reconocer <output id="out-recogThreshold"></output></span>
         <input type="range" id="set-recogThreshold" min="0.35" max="0.65" step="0.01"></label>
       <p class="note">Más baja = más estricto (menos confusiones, pero a veces no te reconoce). Las caras se guardan solo en este móvil.</p>
@@ -154,6 +162,14 @@
           <option value="#f2f2f2">Blanco</option>
         </select>
       </label>
+    </section>
+
+    <section>
+      <h3>Sonido</h3>
+      <label class="col"><span>Volumen <output id="out-volume"></output></span>
+        <input type="range" id="set-volume" min="0" max="1" step="0.05"></label>
+      <label class="row"><span>Pitidos en las reacciones</span><input type="checkbox" id="set-sfx"></label>
+      <p class="note">Saludar, toques, sustos, mareos, dormirse… Al probar una expresión también suena.</p>
     </section>
 
     <section>

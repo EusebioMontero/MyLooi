@@ -5,8 +5,12 @@ import { Recognizer } from './recognizer.js';
 import { People } from './people.js';
 import { loadSettings, saveSettings, resetSettings } from './settings.js';
 import { PROVIDERS, isConfigured, listModels } from './ai.js';
-import { loadAiConfig, saveAiConfig, activeProvider } from './aiconfig.js';
-import { Voice } from './voice.js';
+import { loadAiConfig, saveAiConfig, activeProvider, CHIRPS } from './aiconfig.js';
+import { Voice, splitSentences } from './voice.js';
+import { Chirps } from './chirps.js';
+import { log, captureErrors, formatTime } from './log.js';
+
+captureErrors(log); // errores de consola y sin capturar → registro del panel
 import { Conversation } from './conversation.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,13 +21,17 @@ const eyes = new Eyes($('face'));
 const behavior = new Behavior(eyes, settings);
 const tracker = new FaceTracker($('cam'), {
   onFace: (result, now) => behavior.onFace(result, now),
-  onStatus: (msg) => toast(msg, 5000),
+  onStatus: (msg) => log.error(msg),
 });
 const recognizer = new Recognizer($('cam'));
 const people = new People();
 const aiConfig = loadAiConfig();
 const voice = new Voice();
+const chirps = new Chirps();
 const conversation = new Conversation();
+behavior.onSound = (name) => {
+  if (settings.sfx) chirps.effect(name);
+};
 
 const status = { camera: 'sin iniciar', vision: 'sin iniciar', recog: 'sin iniciar' };
 let started = false;
@@ -61,6 +69,7 @@ $('start').addEventListener('click', start, { once: true });
 
 async function start() {
   started = true;
+  chirps.unlock(); // el navegador solo deja sonar audio tras un toque
   $('start').classList.add('hidden');
   await goFullscreen();
   keepAwake();
@@ -69,24 +78,24 @@ async function start() {
     status.camera = 'iniciando…';
     const { width, height } = await tracker.startCamera();
     status.camera = `${width}×${height}`;
+    log.info(`Cámara frontal abierta a ${width}×${height}`);
   } catch (err) {
-    console.error(err);
     status.camera = 'no disponible';
-    toast(cameraErrorText(err), 7000);
+    log.error(cameraErrorText(err));
+    eyes.say('No puedo usar la cámara', 3000);
     return; // Sin cámara sigue funcionando: mira alrededor y se duerme
   }
 
   try {
     status.vision = 'cargando…';
-    toast('Cargando la detección de caras…', 4000);
+    log.info('Cargando la detección de caras…');
     await tracker.loadModel();
     status.vision = `lista (${tracker.stats.delegate})`;
-    toast('¡Ya te veo!', 2000);
+    log.info(`Detección de caras lista (${tracker.stats.delegate})`);
     tracker.start(settings.detectHz);
   } catch (err) {
-    console.error(err);
     status.vision = 'error';
-    toast('No se pudo cargar la detección de caras. ¿Hay conexión a internet?', 7000);
+    log.error(`No se pudo cargar la detección de caras. ¿Hay conexión a internet? (${err.message})`);
     return;
   }
 
@@ -96,14 +105,15 @@ async function start() {
 async function loadRecognizer() {
   try {
     status.recog = 'cargando…';
+    const t0 = performance.now();
     await recognizer.load();
     status.recog = `listo (${recognizer.backend})`;
+    log.info(`Reconocimiento de personas listo (${recognizer.backend}) en ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     behavior.recognition = true;
     setInterval(recognizeTick, 250);
   } catch (err) {
-    console.error(err);
     status.recog = 'no disponible';
-    toast('No se pudo cargar el reconocimiento de personas', 5000);
+    log.error(`No se pudo cargar el reconocimiento de personas (${err.message})`);
   }
 }
 
@@ -160,6 +170,7 @@ let gesture = null;       // { id, x, y, fromEdge, dragging }
 
 // Un toque normal en la cara: reacción, caricia si se mantiene, pantalla completa
 function touchFace() {
+  chirps.unlock();
   behavior.onTouch(performance.now());
   showGear();
   if (started && !document.fullscreenElement) goFullscreen();
@@ -249,7 +260,15 @@ async function recognizeTick() {
   behavior.markAttempt(now);
   const descriptor = await recognizer.describe(face.box);
   if (!descriptor || !behavior.faceVisible) return;
+  const before = behavior.identity;
+  const beforeKey = `${before.status}|${before.person ? before.person.id : ''}`;
   behavior.onDescriptor(descriptor, people.match(descriptor, settings.recogThreshold), performance.now());
+  const after = behavior.identity;
+  if (`${after.status}|${after.person ? after.person.id : ''}` !== beforeKey) {
+    const dist = after.distance != null && isFinite(after.distance) ? ` (distancia ${after.distance.toFixed(2)})` : '';
+    if (after.status === 'known') log.info(`Reconocida: ${after.person.name}${dist}`);
+    else if (after.status === 'unknown') log.info(`Cara desconocida${dist}`);
+  }
 
   // Si mientras preguntaba el nombre resulta que sí conoce a esta persona,
   // cierra el formulario (salvo que alguien esté escribiendo)
@@ -339,16 +358,18 @@ $('ask').addEventListener('submit', async (event) => {
   let samples = (askSamples || []).slice();
   closeAsk();
   if (samples.length < 3) {
-    toast('Mira a la cámara un momento…', 4000);
+    eyes.say('Mírame un momento…', 4000);
     samples = samples.concat(await captureSamples(3 - samples.length));
   }
   if (!samples.length) {
-    toast('No he podido verte bien. Prueba otra vez desde ⚙.', 5000);
+    eyes.say('No te he visto bien', 2500);
+    log.warn(`No se pudo aprender la cara de ${name}: no se vio bien. Prueba desde ⚙ → Personas.`);
     return;
   }
   const known = !!people.findByName(name);
   const person = people.addSamples(name, samples);
   renderPeople();
+  log.info(`${known ? 'Más muestras para' : 'Nueva persona:'} ${person.name} (${person.samples.length} muestras)`);
   behavior.setKnown(person, performance.now(), known ? `¡Hola otra vez, ${person.name}!` : `¡Encantado, ${person.name}!`);
 });
 
@@ -358,21 +379,26 @@ $('teach').addEventListener('submit', async (event) => {
   event.preventDefault();
   const name = $('teach-name').value.trim();
   if (!name) return;
+  const teachStatus = $('teach-status');
   if (!recognizer.ready) {
-    toast('El reconocimiento aún no está listo', 3000);
+    teachStatus.textContent = 'El reconocimiento aún no está listo.';
     return;
   }
   $('teach-name').blur();
-  toast('Mira a la cámara… 0/5', 15000);
-  const samples = await captureSamples(5, (n) => toast(`Mira a la cámara… ${n}/5`, 15000));
+  teachStatus.textContent = 'Mira a la cámara… 0/5';
+  const samples = await captureSamples(5, (n) => {
+    teachStatus.textContent = `Mira a la cámara… ${n}/5`;
+  });
   if (samples.length < 2) {
-    toast('No he podido verte bien. Acércate un poco y prueba otra vez.', 5000);
+    teachStatus.textContent = 'No te he visto bien. Acércate un poco y prueba otra vez.';
+    log.warn(`No se pudo aprender la cara de ${name}`);
     return;
   }
   const person = people.addSamples(name, samples);
   $('teach-name').value = '';
   renderPeople();
-  toast(`Aprendida la cara de ${person.name} (${person.samples.length} muestras)`, 3000);
+  teachStatus.textContent = `Aprendida la cara de ${person.name} (${person.samples.length} muestras).`;
+  log.info(`Aprendida la cara de ${person.name} (${person.samples.length} muestras)`);
   behavior.setKnown(person, performance.now(), `¡Hola, ${person.name}!`);
 });
 
@@ -443,12 +469,15 @@ $('btn-talk').addEventListener('click', () => talk());
 // Escucha (o usa el texto escrito), pregunta a la IA y contesta con voz y expresión.
 // Tocar el micrófono otra vez mientras escucha o habla lo para.
 async function talk(typed) {
+  chirps.unlock(); // el toque permite al navegador sonar
   if (talking) {
     voice.stop();
+    chirps.stop();
     return null;
   }
   if (!aiReady()) {
-    toast('Configura la IA en el panel (desliza desde el borde derecho)', 4000);
+    eyes.say('Configura la IA en ⚙', 2500);
+    log.warn('Para hablar, configura un proveedor de IA en el panel');
     return null;
   }
   talking = true;
@@ -457,6 +486,7 @@ async function talk(typed) {
     let text = (typed || '').trim();
     if (!text) {
       behavior.setTalk('listening', null, performance.now());
+      if (settings.sfx) chirps.effect('listen');
       eyes.say('Te escucho…', 15000);
       text = await voice.listen({ onPartial: (t) => t && eyes.say(t, 15000) });
       if (!text) {
@@ -475,23 +505,29 @@ async function talk(typed) {
       personName: id.person ? id.person.name : null,
       faceVisible: behavior.faceVisible,
     });
-    $('ai-status').textContent = `Respuesta en ${((performance.now() - t0) / 1000).toFixed(1)} s: «${reply.say}» (${MOOD_LABELS[reply.expression] || reply.expression})`;
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    $('ai-status').textContent = `Respuesta en ${secs} s: «${reply.say}» (${MOOD_LABELS[reply.expression] || reply.expression})`;
+    log.info(`IA ${aiConfig.provider}/${aiCfg().model}: respuesta en ${secs} s (${reply.expression})`);
 
     behavior.setTalk('speaking', reply.expression, performance.now());
-    await voice.speak(reply.say, {
-      voiceURI: aiConfig.voiceURI,
+    const voiceOptions = {
       pitch: aiConfig.pitch,
       rate: aiConfig.rate,
       onSentence: (sentence) => eyes.say(sentence, 20000),
-    });
+    };
+    if (aiConfig.voiceURI === CHIRPS) {
+      // Silbidos robóticos con la emoción de la respuesta; el texto va en subtítulos
+      await chirps.speak(splitSentences(reply.say), { ...voiceOptions, mood: reply.expression });
+    } else {
+      await voice.speak(reply.say, { ...voiceOptions, voiceURI: aiConfig.voiceURI });
+    }
     if (eyes.caption) eyes.caption.until = performance.now() + 400; // el subtítulo se desvanece
     return reply;
   } catch (err) {
-    console.error(err);
     behavior.setTalk(null, null, performance.now());
     behavior.sequence([['sad', 1600]], performance.now());
     eyes.say('Ups, no he podido pensar', 2500);
-    toast(err.message, 8000);
+    log.error(`IA: ${err.message}`);
     $('ai-status').textContent = `Error: ${err.message}`;
     return null;
   } finally {
@@ -611,10 +647,14 @@ function syncAiPanel() {
 function fillVoices() {
   const sel = $('ai-voice');
   sel.textContent = '';
-  const auto = document.createElement('option');
-  auto.value = '';
-  auto.textContent = 'Automática (español)';
-  sel.appendChild(auto);
+  const add = (value, text) => {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = text;
+    sel.appendChild(option);
+  };
+  add(CHIRPS, 'Silbidos robóticos (sin palabras)');
+  add('', 'Voz sintética automática (español)');
   for (const v of voice.voices()) {
     const option = document.createElement('option');
     option.value = v.voiceURI;
@@ -622,8 +662,68 @@ function fillVoices() {
     sel.appendChild(option);
   }
   sel.value = aiConfig.voiceURI;
-  if (sel.value !== aiConfig.voiceURI) sel.value = '';
+  if (sel.value !== aiConfig.voiceURI) sel.value = CHIRPS; // voz que ya no existe en el móvil
 }
+
+// ---------------------------------------------------------------------------
+// Registro (sección del panel)
+
+function renderLog() {
+  const ol = $('log-list');
+  ol.textContent = '';
+  if (!log.entries.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'Sin mensajes';
+    ol.appendChild(li);
+    return;
+  }
+  for (let i = log.entries.length - 1; i >= 0; i--) {
+    const entry = log.entries[i];
+    const li = document.createElement('li');
+    li.className = entry.level;
+    const time = document.createElement('time');
+    time.textContent = formatTime(entry.time);
+    li.append(time, entry.text);
+    ol.appendChild(li);
+  }
+}
+
+// Un error nuevo con el panel cerrado: punto rojo en ⚙ y rayita roja en el borde
+function setLogAlert(on) {
+  $('btn-panel').classList.toggle('alert', on);
+  $('edge-hint').classList.toggle('alert', on);
+}
+
+log.onChange((entry) => {
+  if (entry && entry.level === 'error' && !panelOpen) setLogAlert(true);
+  if (panelOpen) renderLog();
+});
+
+$('log-copy').addEventListener('click', async () => {
+  const btn = $('log-copy');
+  try {
+    await navigator.clipboard.writeText(log.toText());
+    btn.textContent = 'Copiado';
+  } catch (err) {
+    // Sin portapapeles: selecciona el texto para copiarlo a mano
+    const range = document.createRange();
+    range.selectNodeContents($('log-list'));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    btn.textContent = 'Seleccionado';
+  }
+  setTimeout(() => {
+    btn.textContent = 'Copiar';
+  }, 2000);
+});
+
+$('log-clear').addEventListener('click', () => {
+  log.clear();
+  setLogAlert(false);
+  renderLog();
+});
 
 // ---------------------------------------------------------------------------
 // Panel de ajustes
@@ -643,6 +743,8 @@ function setPanel(open) {
   panel.classList.toggle('open', open);
   if (open && !wasOpen) {
     renderPeople();
+    renderLog();
+    setLogAlert(false);
     updateStatus();
     drawPreview();
   }
@@ -702,6 +804,8 @@ const CONTROLS = [
   { key: 'detectHz', type: 'number' },
   { key: 'color', type: 'text' },
   { key: 'recogThreshold', type: 'number' },
+  { key: 'volume', type: 'number' },
+  { key: 'sfx', type: 'bool' },
 ];
 
 function syncControls() {
@@ -731,14 +835,23 @@ $('btn-reset').addEventListener('click', () => {
   Object.assign(settings, resetSettings());
   applySettings();
   syncControls();
-  toast('Ajustes restaurados', 2000);
+  log.info('Ajustes restaurados');
 });
 
 for (const name of EXPRESSION_NAMES) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.textContent = MOOD_LABELS[name] || name;
-  btn.addEventListener('click', () => behavior.force(name, performance.now()));
+  btn.addEventListener('click', () => {
+    behavior.force(name, performance.now());
+    chirps.unlock();
+    chirps.stop();
+    chirps.speak(['Así es como sueno cuando me siento así.'], {
+      mood: name,
+      pitch: aiConfig.pitch,
+      rate: aiConfig.rate,
+    });
+  });
   $('expr-buttons').appendChild(btn);
 }
 
@@ -747,6 +860,7 @@ function applySettings() {
   eyes.setGlow(settings.glow);
   eyes.depth = settings.depth3d;
   eyes.glint = settings.glint;
+  chirps.setVolume(settings.volume);
   tracker.setRate(settings.detectHz);
   document.documentElement.style.setProperty('--accent', settings.color);
 }
@@ -801,27 +915,16 @@ function drawPreview() {
 }
 
 // ---------------------------------------------------------------------------
-// Avisos
-
-let toastTimer = null;
-function toast(text, ms = 3000) {
-  const el = $('toast');
-  el.textContent = text;
-  el.classList.remove('hidden');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
-}
-
-// ---------------------------------------------------------------------------
 
 applySettings();
 syncControls();
 renderPeople();
 initAiPanel();
+log.info(`MyLooi arrancado · ${navigator.userAgent}`);
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
 // Para depurar desde la consola de Chrome (chrome://inspect)
-window.mylooi = { eyes, behavior, tracker, recognizer, people, settings, aiConfig, voice, conversation, talk };
+window.mylooi = { eyes, behavior, tracker, recognizer, people, settings, aiConfig, voice, chirps, conversation, talk, log };

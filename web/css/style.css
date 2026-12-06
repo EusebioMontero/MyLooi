@@ -63,22 +63,6 @@ html, body {
 .start-box p { margin: 6px 0; font-size: 18px; }
 .start-box .hint { color: var(--muted); font-size: 14px; }
 
-/* Avisos cortos */
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: 18px;
-  transform: translateX(-50%);
-  max-width: 90vw;
-  padding: 8px 14px;
-  border-radius: 10px;
-  background: rgba(30, 34, 40, 0.92);
-  color: var(--text);
-  font-size: 14px;
-  z-index: 20;
-  pointer-events: none;
-}
-
 /* Botón de ajustes: casi invisible hasta que tocas la pantalla */
 .gear {
   position: fixed;
@@ -314,3 +298,40 @@ textarea { resize: vertical; font-family: inherit; line-height: 1.4; }
 .people li button.confirm { background: #5a1f24; border-color: #8a2d35; }
 .people .empty { color: var(--muted); border-bottom: 0; }
 #teach { margin-top: 8px; }
+
+/* Registro de mensajes en el panel */
+.log {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0b0d10;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.log li { padding: 2px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); overflow-wrap: anywhere; }
+.log li:last-child { border-bottom: 0; }
+.log time { color: var(--muted); margin-right: 6px; }
+.log .warn { color: #ffd36b; }
+.log .error { color: #ff7a7a; }
+.log .empty { color: var(--muted); }
+
+/* Hay errores nuevos en el registro: punto rojo en ⚙ y rayita roja en el borde */
+.gear.alert { opacity: 1; }
+.gear.alert::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff5a5a;
+}
+.edge-hint.alert { background: #ff5a5a; opacity: 0.7; }
