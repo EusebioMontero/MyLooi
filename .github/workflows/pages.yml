@@ -25,6 +25,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Poner la versión
+        run: |
+          VERSION="v${GITHUB_RUN_NUMBER} · $(TZ=Europe/Madrid date '+%d/%m/%Y %H:%M') · ${GITHUB_SHA::7}"
+          sed -i "s#^export const VERSION = .*#export const VERSION = '${VERSION}';#" web/js/version.js
+          grep -qF "'${VERSION}'" web/js/version.js
+          echo "{\"version\":\"${VERSION}\"}" > web/version.json
+          cat web/version.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -36,6 +36,9 @@ hardware/   Piezas para imprimir en 3D y lista de componentes.
 
 La web se publica sola con GitHub Actions cada vez que haces `push` a `main` con cambios en `web/`.
 
+Al abrirla comprueba si hay una versión nueva y se actualiza sola. La versión sale en la pantalla de
+inicio y en **⚙ → Versión**, donde también puedes buscar actualizaciones con la app en marcha.
+
 La primera vez descarga unos 27 MB (MediaPipe, los modelos de caras y el de reconocimiento);
 después tira de caché.
 
@@ -349,6 +352,7 @@ grabaciones, otras formas de decirlo que debe reconocer (`si_*`) y palabras que 
 | `js/voice.js` | Escuchar (reconocimiento de voz) y hablar (síntesis de voz) |
 | `js/gemini-voice.js` | Voz natural de Gemini, opcional |
 | `js/chirps.js` | Silbidos robóticos y efectos de sonido (Web Audio API) |
+| `js/version.js`, `version.json` | Versión publicada (la escribe `pages.yml`) y actualización |
 | `js/log.js` | Registro de mensajes del panel |
 | `js/settings.js` | Ajustes guardados en el navegador |
 | `js/main.js` | Arranque, bucle de animación y panel de ajustes |

@@ -18,6 +18,7 @@ import { Chirps } from './chirps.js';
 import { GeminiVoice, GEMINI_VOICES } from './gemini-voice.js';
 import { parseCommand, AI_ACTIONS } from './commands.js';
 import { Album, takePicture, photoName } from './photo.js';
+import { VERSION, publishedVersion, updateApp, firstTry } from './version.js';
 import { log, captureErrors, formatTime } from './log.js';
 
 captureErrors(log); // errores de consola y sin capturar → registro del panel
@@ -1499,6 +1500,7 @@ function setPanel(open) {
   if (open && !wasOpen) {
     renderPeople();
     renderAlbum();
+    checkVersion();
     renderLog();
     setLogAlert(false);
     updateStatus();
@@ -1777,7 +1779,43 @@ applySettings();
 syncControls();
 renderPeople();
 initAiPanel();
-log.info(`MyLooi arrancado · ${navigator.userAgent}`);
+log.info(`MyLooi ${VERSION} arrancado · ${navigator.userAgent}`);
+
+// --- Versión y actualización ------------------------------------------------
+
+let newVersion = null; // publicada y distinta de la que está en marcha
+
+function showVersion(note = '') {
+  $('version').textContent = [`Tienes la ${VERSION}`, newVersion ? `Hay una nueva: ${newVersion}` : note].filter(Boolean).join('. ');
+  $('version-check').textContent = newVersion ? 'Actualizar ahora' : 'Buscar actualización';
+  $('start-version').textContent = VERSION;
+}
+
+async function checkVersion() {
+  const published = await publishedVersion();
+  newVersion = published && published !== VERSION ? published : null;
+  showVersion(published ? 'Es la última' : 'No se ha podido comprobar si hay otra');
+  // Antes de tocar la pantalla se actualiza sola; en marcha, solo avisa
+  if (newVersion && !started && firstTry(newVersion)) {
+    $('start-version').textContent = 'Actualizando…';
+    await updateApp();
+  }
+}
+
+$('version-check').addEventListener('click', () => {
+  if (newVersion) {
+    $('version').textContent = 'Actualizando…';
+    updateApp();
+  } else {
+    $('version').textContent = 'Buscando…';
+    checkVersion();
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) checkVersion();
+});
+showVersion();
+checkVersion();
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
