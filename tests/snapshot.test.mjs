@@ -8,7 +8,7 @@ import { People } from '../web/js/people.js';
 
 // localStorage falso (en Node no existe)
 const store = new Map();
-globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
 
 test('el recorte es un cuadrado alrededor de la cara y no se sale de la imagen', () => {
   const box = { originX: 270, originY: 190, width: 100, height: 110 };
@@ -39,5 +39,5 @@ test('la foto se guarda con la persona solo si aún no tiene', () => {
   assert.equal(beto.photo, 'data:image/jpeg;base64,CCC', 'si no tenía, se la pone');
   assert.equal(new People().list.find((p) => p.name === 'Ana').photo, 'data:image/jpeg;base64,AAA', 'se guarda en el navegador');
   people.remove(ana.id);
-  assert.ok(!localStorage.getItem('mylooi.people.v1').includes('AAA'), 'al borrar a la persona se borra su foto');
+  assert.ok(!localStorage.getItem('mylooi.people.v2').includes('AAA'), 'al borrar a la persona se borra su foto');
 });

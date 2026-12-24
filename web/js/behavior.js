@@ -15,6 +15,7 @@ const FAR_FACE_WIDTH = 0.1;      // cara lejos: entorna los ojos para verte
 const MIN_FACE_WIDTH = 0.1;      // caras más pequeñas no se intentan reconocer
 const CHECK_EVERY_MS = 700;      // mientras no sabe quién eres
 const RECHECK_EVERY_MS = 3000;   // cuando ya sabe quién eres, por si cambia la persona
+const MAX_DOUBTS = 6;           // dudas seguidas antes de contarlas como «no se parece»
 const MISSES_TO_RESET = 2;       // recomprobaciones seguidas sin parecido = otra persona
 const UNKNOWN_AFTER = 3;         // intentos sin parecido antes de darte por desconocido
 const MAX_UNKNOWN_SAMPLES = 6;
@@ -93,6 +94,7 @@ const newIdentity = () => ({
   unknownSamples: [],
   lastAttemptAt: -Infinity,
   misses: 0,
+  doubts: 0,
   knownSince: 0,
 });
 
@@ -378,7 +380,9 @@ export class Behavior {
     if (!this.recognition || !this.faceVisible || !this.face) return false;
     if (this.face.w < MIN_FACE_WIDTH) return false;
     const id = this.identity;
-    if (id.status === 'known') return now - id.lastAttemptAt > RECHECK_EVERY_MS;
+    // Si la última vez no lo tuvo claro, vuelve a mirar enseguida
+    const sure = id.misses === 0 && id.doubts === 0;
+    if (id.status === 'known' && sure) return now - id.lastAttemptAt > RECHECK_EVERY_MS;
     if (id.status === 'unknown' && id.unknownSamples.length >= MAX_UNKNOWN_SAMPLES) {
       return now - id.lastAttemptAt > RECHECK_EVERY_MS;
     }
@@ -389,7 +393,7 @@ export class Behavior {
     this.identity.lastAttemptAt = now;
   }
 
-  // match: { person, distance } de People.match()
+  // match: { person, distance, unsure } de People.match()
   onDescriptor(descriptor, match, now) {
     let id = this.identity;
     if (match.person) {
@@ -399,6 +403,7 @@ export class Behavior {
       id.person = match.person;
       id.distance = match.distance;
       id.misses = 0;
+      id.doubts = 0;
       if (!same) {
         // Si es la misma persona que se fue hace nada, no repite el saludo
         const last = this.lastIdentified;
@@ -409,14 +414,25 @@ export class Behavior {
       return;
     }
 
+    // En duda (se parece a medias, o a dos personas): mejor mirar otra vez que
+    // equivocarse de nombre o preguntárselo a alguien conocido
+    if (match.unsure && id.doubts < MAX_DOUBTS) {
+      id.doubts++;
+      id.distance = match.distance;
+      if (id.status === 'none') id.status = 'checking';
+      return;
+    }
+
     if (id.status === 'known') {
       // Un fallo suelto puede ser mala luz o la cabeza girada; dos seguidos, otra persona
       id.misses++;
       id.distance = match.distance;
       if (id.misses < MISSES_TO_RESET) return;
+      const { doubts } = id; // las dudas ya gastadas no se repiten
       this.identity = newIdentity();
       id = this.identity;
       id.lastAttemptAt = now;
+      id.doubts = doubts;
     }
 
     id.distance = match.distance;
@@ -439,6 +455,7 @@ export class Behavior {
     id.person = person;
     id.lastAttemptAt = now;
     id.misses = 0;
+    id.doubts = 0;
     id.knownSince = now;
     this.lastIdentified = { id: person.id, at: now };
     this.greet(text || `¡Hola, ${person.name}!`, now);

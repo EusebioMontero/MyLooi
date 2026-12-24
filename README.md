@@ -35,7 +35,7 @@ hardware/   Piezas para imprimir en 3D y lista de componentes.
 
 La web se publica sola con GitHub Actions cada vez que haces `push` a `main` con cambios en `web/`.
 
-La primera vez descarga unos 18 MB (MediaPipe, el modelo de caras y el de reconocimiento);
+La primera vez descarga unos 27 MB (MediaPipe, los modelos de caras y el de reconocimiento);
 después tira de caché.
 
 ## Reconocer personas
@@ -51,6 +51,9 @@ después tira de caché.
   (guarda las 12 más recientes). También puedes hacerlo en **⚙ → Personas → Aprender cara**.
 - En **⚙ → Personas** ves la lista, puedes borrar a alguien (toca dos veces **Borrar**) y ajustar
   la **Tolerancia**: más baja es más estricta (menos confusiones, pero a veces no te reconoce).
+- Si duda (te pareces a medias, o a dos personas guardadas), vuelve a mirar antes de decir un nombre.
+- Cuando está muy segura de quién eres, guarda sola alguna muestra más si te ve distinto
+  (otra luz, gafas…), hasta 8.
 - Guarda una «huella» de 128 números por muestra y **una foto pequeña** (160×160, unos 6 KB) que se
   ve como avatar en **⚙ → Personas**. Si la persona ya tenía foto, no la cambia. Todo se queda en el
   navegador del móvil: no se sube a ningún sitio ni se envía a la IA. Al borrar a alguien se borra su foto.
@@ -297,7 +300,9 @@ grabaciones, otras formas de decirlo que debe reconocer (`si_*`) y palabras que 
 | `js/objects.js` | Nombres de los objetos en español, frases y el vigilante que sigue lo nuevo |
 | `js/mirror.js` | Modo espejo: de tus rasgos a los ojos y la boca del robot |
 | `js/wake.js` | Palabra para llamarle: MFCC, detector de voz, DTW y micrófono |
-| `js/recognizer.js` | Calcula la «huella» de una cara con face-api |
+| `js/recognizer.js` | Endereza la cara y pide su «huella» (modelo SFace) |
+| `js/recognizer-worker.js` | Hilo aparte que calcula la huella, para no frenar la animación |
+| `models/sface_int8.onnx` | SFace con los pesos en 8 bits (se genera con `tools/sface_int8.py`) |
 | `js/people.js` | Personas conocidas, sus huellas, su foto y la comparación |
 | `js/snapshot.js` | Foto de la cara (recorte cuadrado en espejo) para el formulario y los avatares |
 | `js/ai.js` | Llamadas a cada proveedor de IA, lista de modelos y lectura de la respuesta |
@@ -314,10 +319,13 @@ grabaciones, otras formas de decirlo que debe reconocer (`si_*`) y palabras que 
 
 - **MediaPipe Tasks Vision 0.10.14** (fijada a propósito): funciona en el Chrome que se queda
   congelado en el Honor 8 (119 con Android 7, 138 con Android 8). Modelo: BlazeFace de corto alcance.
-- **face-api 1.7.15** (la versión mantenida por @vladmandic) para reconocer personas: detector
-  pequeño + 68 puntos + red de reconocimiento. Solo se ejecuta al aparecer una cara (cada 0,7 s
-  hasta saber quién es) y cada 15 s después, no en cada fotograma. Al cargar hace una pasada en
-  vacío para que el primer saludo no tarde.
+- **SFace** ([OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface),
+  licencia Apache-2.0) con **ONNX Runtime Web 1.17.3** para reconocer personas. Face Landmarker da los
+  ojos, la nariz y la boca, y con ellos se endereza la cara antes de sacar la huella: sin ese paso
+  falla mucho más. Se ejecuta cada 0,7 s hasta saber quién es y cada 3 s después. Decide con la media
+  de las últimas 5 imágenes y descarta las caras de perfil o muy pequeñas. Sustituye a face-api, que
+  con las mismas fotos de prueba reconocía el 45 % de las parejas de fotos de la misma persona, frente
+  al 96 % de SFace, con las mismas confusiones o menos.
 - **Efecto 3D** (`eyes.js`): la cabeza es una esfera con los ojos pegados a 22° del centro.
   Mirar a un lado la gira hasta 45° (y 20° arriba/abajo) y cada ojo se proyecta con
   perspectiva: el que se aleja se estrecha (coseno del ángulo) y encoge, el que se acerca crece.

@@ -9,7 +9,7 @@ import { ActionReader, ACTION_LABELS } from './actions.js';
 import { ObjectWatcher, reactionFor, withArticle, objectInfo } from './objects.js';
 import { MirrorMapper } from './mirror.js';
 import { WakeDetector, WakeListener, calibrate, bestSubset } from './wake.js';
-import { People } from './people.js';
+import { FaceViews, People } from './people.js';
 import { loadSettings, saveSettings, resetSettings } from './settings.js';
 import { PROVIDERS, isConfigured, listModels } from './ai.js';
 import { loadAiConfig, saveAiConfig, activeProvider, CHIRPS } from './aiconfig.js';
@@ -32,6 +32,7 @@ const tracker = new FaceTracker($('cam'), {
 });
 const recognizer = new Recognizer($('cam'));
 const people = new People();
+const faceViews = new FaceViews();
 const aiConfig = loadAiConfig();
 const voice = new Voice();
 const chirps = new Chirps();
@@ -142,12 +143,28 @@ async function loadRecognizer() {
     await recognizer.load();
     status.recog = `listo (${recognizer.backend})`;
     log.info(`Reconocimiento de personas listo (${recognizer.backend}) en ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    await relearnFromPhotos();
     behavior.recognition = true;
     setInterval(recognizeTick, 250);
   } catch (err) {
     status.recog = 'no disponible';
     log.error(`No se pudo cargar el reconocimiento de personas (${err.message})`);
   }
+}
+
+// Las personas guardadas con el modelo anterior no tienen huella de este:
+// se saca de su foto para no tener que presentarse otra vez.
+async function relearnFromPhotos() {
+  for (const person of people.list.filter((p) => !p.samples.length)) {
+    const descriptor = person.photo ? await recognizer.describePhoto(person.photo).catch(() => null) : null;
+    if (descriptor) {
+      people.addSamples(person.name, [descriptor]);
+      log.info(`${person.name}: cara recuperada de su foto para el nuevo reconocimiento`);
+    } else {
+      log.warn(`${person.name}: hay que volver a aprender su cara. Ponte delante y usa ⚙ → Personas.`);
+    }
+  }
+  renderPeople();
 }
 
 function cameraErrorText(err) {
@@ -284,6 +301,7 @@ function showGear() {
 // Reconocimiento de personas
 
 let capturing = false; // aprendiendo una cara: no reconocer a la vez
+let viewsOf = null;    // a qué identidad pertenecen las imágenes de faceViews
 
 async function recognizeTick() {
   const now = performance.now();
@@ -295,9 +313,17 @@ async function recognizeTick() {
   const descriptor = await recognizer.describe(face.box);
   if (!descriptor || !behavior.faceVisible) return;
   const before = behavior.identity;
+  if (viewsOf !== before) faceViews.reset(); // se fue la cara o entró otra
+  const seen = faceViews.add(descriptor);
+  const match = people.match(seen.descriptor, settings.faceTolerance, seen.views);
   const beforeKey = `${before.status}|${before.person ? before.person.id : ''}`;
-  behavior.onDescriptor(descriptor, people.match(descriptor, settings.recogThreshold), performance.now());
+  behavior.onDescriptor(descriptor, match, performance.now());
   const after = behavior.identity;
+  viewsOf = after;
+  if (seen.views > 1 && people.learn(match, descriptor)) {
+    renderPeople();
+    log.info(`Nueva muestra de ${match.person.name} (${match.person.samples.length})`);
+  }
   if (`${after.status}|${after.person ? after.person.id : ''}` !== beforeKey) {
     const dist = after.distance != null && isFinite(after.distance) ? ` (distancia ${after.distance.toFixed(2)})` : '';
     if (after.status === 'known') log.info(`Reconocida: ${after.person.name}${dist}`);
@@ -1184,7 +1210,7 @@ const CONTROLS = [
   { key: 'offsetY', type: 'number' },
   { key: 'detectHz', type: 'number' },
   { key: 'color', type: 'text' },
-  { key: 'recogThreshold', type: 'number' },
+  { key: 'faceTolerance', type: 'number' },
   { key: 'volume', type: 'number' },
   { key: 'sfx', type: 'bool' },
   { key: 'see', type: 'bool' },

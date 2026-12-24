@@ -16,7 +16,7 @@ export const DEFAULTS = Object.freeze({
   color: '#38e1ff',
   volume: 0.8,         // volumen de los silbidos
   sfx: true,           // pitidos en las reacciones (saludar, toques, sustos…)
-  recogThreshold: 0.5, // tolerancia al reconocer: más alto = acepta parecidos más lejanos
+  faceTolerance: 0.58, // al reconocer personas: más alto = acepta parecidos más lejanos
   see: true,        // reconocer tu ánimo y lo que haces
   objects: true,    // reconocer objetos y comentarlos
   aiComments: true, // comentar los objetos con la IA (si está configurada)

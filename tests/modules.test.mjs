@@ -28,5 +28,5 @@ test('ajustes por defecto', async () => {
   const { DEFAULTS } = await import(new URL('settings.js', DIR).href);
   assert.equal(DEFAULTS.wake, true);
   assert.equal(DEFAULTS.wakeSensitivity, 1);
-  assert.equal(DEFAULTS.recogThreshold, 0.5);
+  assert.equal(DEFAULTS.faceTolerance, 0.58);
 });
