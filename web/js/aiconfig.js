@@ -21,6 +21,7 @@ const DEFAULTS = {
   // 'chirps' = silbidos robóticos; 'gemini' = voz natural por internet; '' = voz sintética automática en español;
   // cualquier otro valor = una voz concreta del sintetizador
   voiceURI: CHIRPS,
+  spainVoices: [], // voces de España del catálogo de Gemini (gemini-voice.js)
   geminiVoice: 'Leda', // la clave es keys.gemini, la misma que para charlar
   pitch: 1,      // tono (en los silbidos, 1 = normal)
   rate: 1,       // velocidad

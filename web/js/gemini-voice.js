@@ -6,10 +6,12 @@
 
 import { splitSentences } from './voice.js';
 
-const URL_API = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 export const GEMINI_VOICE_MODEL = 'gemini-3.8-flash-lite-tts';
 
-// Algunas de las 30 voces de Gemini
+// Algunas de las 30 voces generales. No tienen acento de España: el acento es
+// propio de cada voz y no se puede pedir en "style". Las de España salen del
+// catálogo de Google (listSpainVoices).
 export const GEMINI_VOICES = {
   Leda: 'juvenil',
   Puck: 'animada',
@@ -23,7 +25,6 @@ export const GEMINI_VOICES = {
   Achernar: 'suave',
 };
 
-const CHARACTER = 'Small, cute and friendly desktop robot. Natural conversational Spanish from Spain (Castilian accent).';
 const STYLES = {
   happy: 'cheerful and warm',
   excited: 'very excited, energetic and fast',
@@ -48,7 +49,7 @@ const PAUSE_MS = 60000; // tras un fallo, este rato habla con la voz del móvil
 const CACHE_MAX = 30;   // las reacciones repiten frases: no se piden dos veces
 
 export function styleFor(mood) {
-  return `${CHARACTER} ${STYLES[mood] ? `Tone: ${STYLES[mood]}.` : 'Tone: friendly.'}`;
+  return `${STYLES[mood] || 'friendly'}, natural and conversational`;
 }
 
 export function buildRequest(text, { voice, mood }) {
@@ -84,6 +85,37 @@ export function sentenceTimes(sentences, duration) {
   });
 }
 
+function apiError(res, data) {
+  const body = Array.isArray(data) ? data[0] : data;
+  return new Error(`${res.status}: ${body?.error?.message || res.statusText || 'error'}`);
+}
+
+// Voces del catálogo con castellano de España: [{ id, label, text }]
+// (text: descripción en inglés de Google, para elegir una por defecto)
+export async function listSpainVoices(key) {
+  const res = await fetch(`${BASE}/voices?language_code=es-ES&page_size=1000`, { headers: { 'x-goog-api-key': key.trim() } });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw apiError(res, data);
+  return (data?.voices || [])
+    .filter((v) => v.id && String(v.language_code).toLowerCase() === 'es-es')
+    .map((v) => {
+      const gender = { female: 'mujer', male: 'hombre', neutral: 'neutra' }[String(v.gender).toLowerCase()];
+      const pitch = { low: 'grave', medium: 'media', high: 'aguda' }[String(v.pitch).toLowerCase()];
+      const about = [gender, pitch].filter(Boolean).join(', ');
+      return {
+        id: v.id,
+        label: `${v.display_name || v.id}${about ? ` (${about})` : ''}`,
+        text: [v.pitch, v.persona, v.context, v.description].filter(Boolean).join(' ').toLowerCase(),
+      };
+    });
+}
+
+// La que mejor le va a un robot pequeño: aguda, joven, simpática
+export function pickRobotVoice(voices) {
+  const score = (v) => (v.text.match(/\b(high|young|youthful|child\w*|cute|playful|cheerful|friendly|upbeat|bright|conversational)\b/g) || []).length;
+  return voices.reduce((best, v) => (!best || score(v) > score(best) ? v : best), null);
+}
+
 export class GeminiVoice {
   // chirps: quien tiene el contexto de audio y el volumen
   constructor(chirps) {
@@ -108,17 +140,14 @@ export class GeminiVoice {
     this.current = job;
     const timer = setTimeout(() => job.controller.abort(), TIMEOUT_MS);
     try {
-      const res = await fetch(URL_API, {
+      const res = await fetch(`${BASE}/interactions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key.trim() },
         body: JSON.stringify(buildRequest(text, { voice, mood })),
         signal: job.controller.signal,
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        const body = Array.isArray(data) ? data[0] : data;
-        throw new Error(`${res.status}: ${body?.error?.message || res.statusText || 'error'}`);
-      }
+      if (!res.ok) throw apiError(res, data);
       const buffer = await this.chirps.ctx.decodeAudioData(readAudio(data));
       if (job.cancelled) return null;
       this.cache.set(id, buffer);

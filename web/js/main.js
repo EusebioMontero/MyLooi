@@ -15,7 +15,7 @@ import { PROVIDERS, isConfigured, listModels } from './ai.js';
 import { loadAiConfig, saveAiConfig, activeProvider, CHIRPS, GEMINI } from './aiconfig.js';
 import { Voice, splitSentences } from './voice.js';
 import { Chirps } from './chirps.js';
-import { GeminiVoice, GEMINI_VOICES } from './gemini-voice.js';
+import { GeminiVoice, GEMINI_VOICES, listSpainVoices, pickRobotVoice } from './gemini-voice.js';
 import { parseCommand, AI_ACTIONS } from './commands.js';
 import { Album, takePicture, photoName } from './photo.js';
 import { VERSION, publishedVersion, updateApp, firstTry } from './version.js';
@@ -1290,13 +1290,8 @@ function initAiPanel() {
     aiConfig.voiceURI = $('ai-voice').value;
     save();
     syncVoiceFields();
+    loadSpainVoices();
   });
-  for (const [name, description] of Object.entries(GEMINI_VOICES)) {
-    const option = document.createElement('option');
-    option.value = name;
-    option.textContent = `${name} (${description})`;
-    $('gemini-voice').appendChild(option);
-  }
   $('gemini-voice').addEventListener('change', () => {
     aiConfig.geminiVoice = $('gemini-voice').value;
     save();
@@ -1307,6 +1302,7 @@ function initAiPanel() {
     geminiVoice.pausedUntil = 0; // con otra clave, vuelve a intentarlo
     save();
   });
+  $('gemini-key').addEventListener('change', loadSpainVoices);
   $('voice-test').addEventListener('click', testVoice);
   for (const key of ['pitch', 'rate']) {
     $(`ai-${key}`).addEventListener('input', () => {
@@ -1353,6 +1349,55 @@ function initAiPanel() {
 
   if (voice.canSpeak) speechSynthesis.onvoiceschanged = fillVoices;
   syncAiPanel();
+  loadSpainVoices();
+}
+
+// Pide a Google sus voces con acento de España, una sola vez. Si la voz elegida
+// no es de España, la cambia por una que lo sea.
+let loadingVoices = false;
+async function loadSpainVoices() {
+  if (aiConfig.voiceURI !== GEMINI || !geminiKey() || aiConfig.spainVoices.length || loadingVoices) return;
+  loadingVoices = true;
+  $('voice-status').textContent = 'Buscando voces de España…';
+  let note = '';
+  try {
+    const voices = await listSpainVoices(geminiKey());
+    if (voices.length) {
+      aiConfig.spainVoices = voices;
+      aiConfig.geminiVoice = pickRobotVoice(voices).id;
+      saveAiConfig(aiConfig);
+      note = `${voices.length} voces de España para elegir.`;
+      log.info(`Voces de Gemini de España: ${voices.length}. Elegida: ${aiConfig.geminiVoice}`);
+    } else {
+      note = 'Google no ofrece voces de España con esta clave.';
+      log.warn(note);
+    }
+  } catch (err) {
+    note = 'No se han podido buscar las voces de España: el motivo está en el Registro.';
+    log.error(`Voces de España: ${err.message}`);
+  } finally {
+    loadingVoices = false;
+  }
+  syncVoiceFields();
+  $('voice-status').textContent = note;
+}
+
+function fillGeminiVoices() {
+  const group = (label, voices) => {
+    const el = document.createElement('optgroup');
+    el.label = label;
+    for (const [id, text] of voices) {
+      const option = document.createElement('option');
+      option.value = id;
+      option.textContent = text;
+      el.appendChild(option);
+    }
+    return el;
+  };
+  const spain = aiConfig.spainVoices.map((v) => [v.id, v.label]);
+  const general = Object.entries(GEMINI_VOICES).map(([id, about]) => [id, `${id} (${about})`]);
+  $('gemini-voice').replaceChildren(...(spain.length ? [group('De España', spain)] : []), group('Generales, sin acento de España', general));
+  $('gemini-voice').value = aiConfig.geminiVoice;
 }
 
 async function testVoice() {
@@ -1373,7 +1418,7 @@ function syncVoiceFields() {
   const gemini = aiConfig.voiceURI === GEMINI;
   $('gemini-fields').classList.toggle('hidden', !gemini);
   $('tone-fields').classList.toggle('hidden', gemini); // Gemini pone el tono según la emoción
-  $('gemini-voice').value = aiConfig.geminiVoice;
+  fillGeminiVoices();
   $('gemini-key').value = aiConfig.keys.gemini || '';
   $('voice-status').textContent = '';
 }

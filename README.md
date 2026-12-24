@@ -111,6 +111,8 @@ expresión del robot: alegre, triste, asustado…
 - El texto de todo lo que dice, incluidas las reacciones con tu nombre, se envía a Google. En el
   nivel gratuito puede usarlo para mejorar sus productos.
 - Si falla o tarda más de 12 s, habla con la voz del móvil durante un minuto y lo anota en el registro.
+- La primera vez busca en el catálogo de Google las voces con acento de España (`es-ES`) y elige una.
+  Las demás están en **Voz de Gemini**. El acento depende de la voz: no se puede pedir con indicaciones.
 - Las frases repetidas no se vuelven a pedir mientras la app siga abierta.
 
 ## Registro

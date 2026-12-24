@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GeminiVoice, GEMINI_VOICES, buildRequest, readAudio, sentenceTimes } from '../web/js/gemini-voice.js';
+import { GeminiVoice, GEMINI_VOICES, buildRequest, listSpainVoices, pickRobotVoice, readAudio, sentenceTimes } from '../web/js/gemini-voice.js';
 import { loadAiConfig, CHIRPS } from '../web/js/aiconfig.js';
 
 const OPTIONS = { key: ' k ', voice: 'Leda', mood: 'sad' };
@@ -70,4 +70,17 @@ test('cancelar no cuenta como fallo', async () => {
 
 test('los subtítulos se reparten según la longitud de cada frase', () => {
   assert.deepEqual(sentenceTimes(['aaaa', 'bbbbbbbbbbbb'], 4), [0, 1]);
+});
+
+test('voces de España: descarta otros países y prefiere una de robot', async () => {
+  const calls = fakeFetch({ voices: [
+    { id: 'a', display_name: 'Ana', language_code: 'es-ES', gender: 'female', pitch: 'low', persona: 'Narrator' },
+    { id: 'b', display_name: 'Beto', language_code: 'es-ES', gender: 'male', pitch: 'high', persona: 'Playful, Friendly' },
+    { id: 'c', display_name: 'Caro', language_code: 'es-MX', pitch: 'high', persona: 'Playful, Friendly, Cute' },
+  ] });
+  const voices = await listSpainVoices('k');
+  assert.match(calls[0].url, /\/voices\?language_code=es-ES/);
+  assert.deepEqual(voices.map((v) => v.label), ['Ana (mujer, grave)', 'Beto (hombre, aguda)']);
+  assert.equal(pickRobotVoice(voices).id, 'b');
+  assert.equal(pickRobotVoice([]), null);
 });
