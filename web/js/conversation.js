@@ -1,7 +1,8 @@
 // Conversación con la IA: monta las instrucciones del robot, recuerda los
-// últimos mensajes y convierte la respuesta en { say, expression, gesture? }.
+// últimos mensajes y convierte la respuesta en { say, expression, gesture?, action? }.
 
 import { chat, parseReply } from './ai.js';
+import { AI_ACTIONS } from './commands.js';
 
 const MAX_MESSAGES = 12;            // últimos 6 intercambios
 const FORGET_AFTER_MS = 5 * 60000;  // tras 5 min sin hablar, empieza de cero
@@ -44,6 +45,7 @@ const GESTURE_HINTS = {
 };
 
 export const TALK_GESTURES = Object.keys(GESTURE_HINTS);
+export const TALK_ACTIONS = Object.keys(AI_ACTIONS);
 
 export function buildSystemPrompt({ personality, personName, faceVisible, userMood, userAction, objects = [], wakeWord, now = new Date() }) {
   const who = personName
@@ -75,6 +77,9 @@ export function buildSystemPrompt({ personality, personName, faceVisible, userMo
     'Si encaja, puedes añadir "gesto" con un objeto que aparece junto a tus ojos, por ejemplo',
     '{"decir": "¡Un beso para ti!", "expresion": "love", "gesto": "beso"}. Úsalo de vez en cuando, no siempre.',
     `Gestos posibles: ${TALK_GESTURES.map((g) => `${g} (${GESTURE_HINTS[g]})`).join(', ')}.`,
+    'También puedes hacer cosas añadiendo "accion", solo si te lo piden, por ejemplo',
+    '{"decir": "¡Claro, sonríe!", "expresion": "excited", "accion": "foto"}. Tú dices la frase y luego se hace la acción.',
+    `Acciones posibles: ${TALK_ACTIONS.map((a) => `${a} (${AI_ACTIONS[a].hint})`).join(', ')}. No prometas otras.`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -103,7 +108,7 @@ export class Conversation {
     const system = buildSystemPrompt(context);
     const messages = [...this.messages, { role: 'user', content: text }];
     const raw = await chat(cfg, system, messages);
-    const reply = parseReply(raw, TALK_EXPRESSIONS, TALK_GESTURES);
+    const reply = parseReply(raw, TALK_EXPRESSIONS, TALK_GESTURES, TALK_ACTIONS);
     if (!reply.say) throw new Error('La IA ha contestado vacío.');
 
     // Guardamos la respuesta en el mismo formato JSON para que la IA lo mantenga
@@ -111,7 +116,12 @@ export class Conversation {
       ...messages,
       {
         role: 'assistant',
-        content: JSON.stringify({ decir: reply.say, expresion: reply.expression, ...(reply.gesture && { gesto: reply.gesture }) }),
+        content: JSON.stringify({
+          decir: reply.say,
+          expresion: reply.expression,
+          ...(reply.gesture && { gesto: reply.gesture }),
+          ...(reply.action && { accion: reply.action }),
+        }),
       },
     ].slice(-MAX_MESSAGES);
     return reply;

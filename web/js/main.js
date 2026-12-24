@@ -15,6 +15,8 @@ import { PROVIDERS, isConfigured, listModels } from './ai.js';
 import { loadAiConfig, saveAiConfig, activeProvider, CHIRPS } from './aiconfig.js';
 import { Voice, splitSentences } from './voice.js';
 import { Chirps } from './chirps.js';
+import { parseCommand, AI_ACTIONS } from './commands.js';
+import { Album, takePicture, photoName } from './photo.js';
 import { log, captureErrors, formatTime } from './log.js';
 
 captureErrors(log); // errores de consola y sin capturar → registro del panel
@@ -52,13 +54,15 @@ behavior.onSpeak = (text, expr) => {
     chirps.stop();
     chirps.speak([text], { mood: expr, pitch: aiConfig.pitch, rate: aiConfig.rate });
   } else {
-    voice.speak(text, { voiceURI: aiConfig.voiceURI, pitch: aiConfig.pitch, rate: aiConfig.rate }).catch(() => {});
+    voice.speak(text, { voiceURI: aiConfig.voiceURI, pitch: aiConfig.pitch, rate: aiConfig.rate, volume: settings.volume }).catch(() => {});
   }
 };
 
 const status = { camera: 'sin iniciar', vision: 'sin iniciar', recog: 'sin iniciar' };
 let started = false;
 let panelOpen = false;
+let shooting = false;   // haciendo una foto
+let shownPhoto = null;  // foto abierta en grande
 
 // ---------------------------------------------------------------------------
 // Bucle de animación (máximo 30 fotogramas por segundo para ahorrar batería)
@@ -376,7 +380,7 @@ let askTimer = null;
 
 behavior.onUnknown = (samples) => {
   // En modo espejo no pregunta: estás jugando
-  if (performance.now() < askCooldownUntil || panelOpen || capturing || isAskOpen() || settings.mirror) return;
+  if (performance.now() < askCooldownUntil || panelOpen || capturing || isAskOpen() || settings.mirror || shooting || shownPhoto) return;
   askSamples = samples; // sigue llenándose mientras la cara esté delante
   const face = tracker.last;
   askPhoto = face && face.found ? snapshot($('cam'), face.box) : null;
@@ -851,27 +855,33 @@ function aiReady() {
 }
 
 function updateTalkButton() {
-  $('btn-talk').classList.toggle('hidden', !aiReady());
-  $('btn-mirror').classList.toggle('solo', !aiReady());
+  // Sin IA también sirve, para las órdenes («hazme una foto»…)
+  const show = aiReady() || voice.canListen;
+  $('btn-talk').classList.toggle('hidden', !show);
+  $('btn-mirror').classList.toggle('solo', !show);
 }
 
 $('btn-talk').addEventListener('click', () => talk());
 
-// Escucha (o usa el texto escrito), pregunta a la IA y contesta con voz y expresión.
+// Escucha (o usa el texto escrito). Si es una orden que conoce, la hace; si no,
+// pregunta a la IA y contesta con voz y expresión.
 // Tocar el micrófono otra vez mientras escucha o habla lo para.
 async function talk(typed) {
   chirps.unlock(); // el toque permite al navegador sonar
   if (talking) {
+    shotCancelled = true;
     voice.stop();
     chirps.stop();
     return null;
   }
-  if (!aiReady()) {
-    eyes.say('Configura la IA en ⚙', 2500);
-    log.warn('Para hablar, configura un proveedor de IA en el panel');
+  if (shooting) return null;
+  if (!aiReady() && !typed && !voice.canListen) {
+    needAi();
     return null;
   }
+  closePhoto();
   talking = true;
+  shotCancelled = false;
   $('btn-talk').classList.add('active');
   // El reconocimiento de voz de Chrome necesita el micrófono para él solo
   micBusy = true;
@@ -893,6 +903,18 @@ async function talk(typed) {
     }
     eyes.say(text, 2500); // lo que ha entendido
 
+    const command = parseCommand(text, [wakeStore.word]);
+    if (command) {
+      log.info(`Orden: «${text}» → ${command.type}`);
+      await runCommand(command);
+      return null;
+    }
+    if (!aiReady()) {
+      log.info(`No conozco la orden «${text}»`);
+      needAi();
+      return null;
+    }
+
     behavior.setTalk('thinking', null, performance.now());
     const id = behavior.identity;
     const t0 = performance.now();
@@ -902,6 +924,10 @@ async function talk(typed) {
     log.info(`IA ${aiConfig.provider}/${aiCfg().model}: respuesta en ${secs} s (${reply.expression})`);
 
     await speakReply(reply);
+    if (reply.action && !shotCancelled) {
+      log.info(`Acción de la IA: ${reply.action}`);
+      await runCommand(AI_ACTIONS[reply.action].command, true);
+    }
     return reply;
   } catch (err) {
     behavior.setTalk(null, null, performance.now());
@@ -919,6 +945,11 @@ async function talk(typed) {
   }
 }
 
+function needAi() {
+  eyes.say('Para charlar, configura la IA en ⚙', 3000);
+  log.warn('Para hablar, configura un proveedor de IA en el panel');
+}
+
 // Dice la respuesta de la IA con su expresión y su gesto
 async function speakReply(reply) {
   behavior.setTalk('speaking', reply.expression, performance.now());
@@ -929,6 +960,7 @@ async function speakReply(reply) {
   const voiceOptions = {
     pitch: aiConfig.pitch,
     rate: aiConfig.rate,
+    volume: settings.volume,
     onSentence: (sentence) => eyes.say(sentence, 20000),
   };
   try {
@@ -942,6 +974,223 @@ async function speakReply(reply) {
     if (eyes.caption) eyes.caption.until = performance.now() + 400; // el subtítulo se desvanece
     if (!talking) behavior.setTalk(null, null, performance.now());
   }
+}
+
+// ---------------------------------------------------------------------------
+// Órdenes: lo que hace él mismo (commands.js). announced: la IA ya ha dicho
+// algo antes, así que no hace falta otra frase.
+
+async function runCommand(command, announced = false) {
+  const answer = (say, expression) => (announced ? null : speakReply({ say, expression }));
+  if (command.type === 'photo') {
+    await shootPhoto();
+  } else if (command.type === 'showPhoto') {
+    const photo = await album.last().catch((err) => log.error(`No se pudo abrir el álbum: ${err.message}`));
+    if (photo) openPhoto(photo, { text: 'La última foto', autoClose: true });
+    else await speakReply({ say: 'Aún no tengo fotos. ¡Pídeme una!', expression: 'curious' });
+  } else if (command.type === 'mirror') {
+    if (command.on && !tracker.detector) {
+      await speakReply({ say: 'Ahora mismo no te veo.', expression: 'sad' });
+      return;
+    }
+    if (command.on !== settings.mirror) setMirror(command.on);
+    if (!command.on) await answer('Vale, ya no te imito.', 'happy');
+  } else if (command.type === 'volume') {
+    const to = command.to ?? settings.volume + command.by;
+    settings.volume = Math.round(Math.min(1, Math.max(0, to)) * 100) / 100;
+    saveSettings(settings);
+    chirps.setVolume(settings.volume);
+    syncControls();
+    log.info(`Volumen: ${Math.round(settings.volume * 100)} %`);
+    await answer(settings.volume ? `Volumen al ${Math.round(settings.volume * 100)} por ciento.` : 'Me quedo calladito.', 'happy');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Fotos: cuenta atrás viéndote en pantalla, flash, y al álbum
+
+const album = new Album();
+const PHOTO_CLOSE_MS = 12000; // la foto recién hecha se quita sola si nadie la toca
+let shotCancelled = false;
+let photoTimer = null;
+let photoUrl = null;
+let albumUrls = [];
+
+async function shootPhoto() {
+  if (shooting) return;
+  if (!tracker.stream || !$('cam').videoWidth) {
+    log.warn('No puedo hacer la foto: la cámara no está en marcha');
+    await speakReply({ say: 'No puedo usar la cámara.', expression: 'sad' });
+    return;
+  }
+  shooting = true;
+  shotCancelled = false;
+  let photo = null;
+  if (isAskOpen()) closeAsk();
+  closePhoto();
+  setPanel(false);
+  behavior.setTalk('posing', 'excited', performance.now()); // sin otras reacciones mientras tanto
+  eyes.caption = null;
+  eyes.lift = 0.17; // sitio para la imagen de la cámara
+  $('cam').classList.add('finder');
+  $('countdown').classList.remove('hidden');
+  try {
+    for (const n of [3, 2, 1]) {
+      $('countdown').textContent = n;
+      chirps.effect('count');
+      await sleep(900);
+      if (shotCancelled) {
+        log.info('Foto cancelada');
+        return;
+      }
+    }
+    // La pantalla en blanco da algo de luz; la cámara tarda un poco en notarla
+    $('flash').classList.remove('hidden', 'fade');
+    await sleep(250);
+    chirps.effect('shutter');
+    photo = await takePicture($('cam'));
+    log.info(`Foto hecha: ${photo.width}×${photo.height} (${photo.source}), ${Math.round(photo.blob.size / 1024)} KB`);
+  } catch (err) {
+    log.error(`No se pudo hacer la foto: ${err.message}`);
+  } finally {
+    $('cam').classList.remove('finder');
+    $('countdown').classList.add('hidden');
+    $('flash').classList.add('fade');
+    setTimeout(() => $('flash').classList.add('hidden'), 450);
+    eyes.lift = 0;
+    behavior.setTalk(null, null, performance.now());
+    shooting = false;
+  }
+  if (!photo) {
+    await speakReply({ say: 'Ups, no me ha salido.', expression: 'sad' });
+    return;
+  }
+
+  let text = photoPhrase();
+  try {
+    photo = await album.add(photo);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  } catch (err) {
+    // Se puede guardar o compartir desde la propia foto
+    text = 'No me cabe en el álbum. ¡Guárdala tú!';
+    log.error(`La foto no se ha podido guardar en el álbum: ${err.message}`);
+  }
+  openPhoto(photo, { text, autoClose: photo.id != null });
+  await speakReply({ say: text, expression: 'happy' });
+}
+
+function photoPhrase() {
+  const { person } = behavior.identity;
+  const phrases = ['¡Qué bien ha salido!', '¡Me encanta!', '¡Esta, para el recuerdo!'];
+  if (person) phrases.push(`¡Qué bien sales, ${person.name}!`);
+  return phrases[Math.floor(Math.random() * phrases.length)];
+}
+
+function openPhoto(photo, { text = '', autoClose = false } = {}) {
+  closePhoto();
+  shownPhoto = photo;
+  photoUrl = URL.createObjectURL(photo.blob);
+  $('photo-img').src = photoUrl;
+  $('photo-text').textContent = text;
+  $('photo-date').textContent = new Date(photo.at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' });
+  $('photo-share').classList.toggle('hidden', !canShare(photo));
+  $('photo-delete').classList.toggle('hidden', photo.id == null);
+  $('photo').classList.remove('hidden');
+  if (autoClose) photoTimer = setTimeout(closePhoto, PHOTO_CLOSE_MS);
+}
+
+function closePhoto() {
+  clearTimeout(photoTimer);
+  disarmDelete();
+  if (!shownPhoto) return;
+  shownPhoto = null;
+  $('photo').classList.add('hidden');
+  $('photo-img').removeAttribute('src');
+  URL.revokeObjectURL(photoUrl);
+}
+
+const photoFile = (photo) => new File([photo.blob], photoName(photo.at), { type: 'image/jpeg' });
+
+function canShare(photo) {
+  return !!navigator.canShare && navigator.canShare({ files: [photoFile(photo)] });
+}
+
+// Al tocarla ya no se quita sola; tocar fuera de la foto la cierra
+$('photo').addEventListener('click', (event) => {
+  clearTimeout(photoTimer);
+  if (event.target === $('photo')) closePhoto();
+});
+$('photo-close').addEventListener('click', closePhoto);
+
+$('photo-share').addEventListener('click', async () => {
+  try {
+    await navigator.share({ files: [photoFile(shownPhoto)] });
+  } catch (err) {
+    if (err.name !== 'AbortError') log.error(`No se pudo compartir la foto: ${err.message}`);
+  }
+});
+
+$('photo-save').addEventListener('click', () => {
+  const url = URL.createObjectURL(shownPhoto.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = photoName(shownPhoto.at);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  log.info(`Foto guardada en Descargas: ${a.download}`);
+});
+
+let deleteArmed = null;
+function disarmDelete() {
+  clearTimeout(deleteArmed);
+  deleteArmed = null;
+  $('photo-delete').textContent = 'Borrar';
+  $('photo-delete').classList.remove('confirm');
+}
+
+$('photo-delete').addEventListener('click', async () => {
+  if (!deleteArmed) {
+    $('photo-delete').textContent = '¿Seguro?';
+    $('photo-delete').classList.add('confirm');
+    deleteArmed = setTimeout(disarmDelete, 3000);
+    return;
+  }
+  const { id } = shownPhoto;
+  closePhoto();
+  try {
+    await album.remove(id);
+    log.info('Foto borrada');
+  } catch (err) {
+    log.error(`No se pudo borrar la foto: ${err.message}`);
+  }
+  renderAlbum();
+});
+
+$('photo-take').addEventListener('click', () => {
+  chirps.unlock();
+  if (!talking) shootPhoto();
+});
+
+async function renderAlbum() {
+  let photos = [];
+  try {
+    photos = await album.list();
+  } catch (err) {
+    log.error(`No se pudo abrir el álbum: ${err.message}`);
+  }
+  albumUrls.forEach((url) => URL.revokeObjectURL(url));
+  albumUrls = [];
+  $('album').replaceChildren(...photos.map((photo) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const img = document.createElement('img');
+    img.src = URL.createObjectURL(photo.thumb);
+    img.alt = `Foto del ${new Date(photo.at).toLocaleString('es-ES')}`;
+    albumUrls.push(img.src);
+    btn.append(img);
+    btn.addEventListener('click', () => openPhoto(photo));
+    return btn;
+  }));
 }
 
 // --- Ajustes de IA en el panel ----------------------------------------------
@@ -1150,6 +1399,7 @@ function setPanel(open) {
   panel.classList.toggle('open', open);
   if (open && !wasOpen) {
     renderPeople();
+    renderAlbum();
     renderLog();
     setLogAlert(false);
     updateStatus();
@@ -1437,6 +1687,6 @@ if ('serviceWorker' in navigator) {
 // Para depurar desde la consola de Chrome (chrome://inspect)
 window.mylooi = {
   eyes, behavior, tracker, recognizer, people, settings, aiConfig, voice, chirps, conversation, talk, log,
-  perception, moodReader, actionReader, watcher, mirrorMapper, setMirror,
+  perception, moodReader, actionReader, watcher, mirrorMapper, setMirror, album, shootPhoto,
   wakeDetector, wakeListener, wakeStore,
 };

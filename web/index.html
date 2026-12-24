@@ -17,6 +17,23 @@
   <!-- Cámara frontal (oculta, solo se usa para detectar caras) -->
   <video id="cam" playsinline muted autoplay></video>
 
+  <!-- Foto: número de la cuenta atrás (sobre la imagen de la cámara) y flash -->
+  <div id="countdown" class="countdown hidden" aria-live="assertive"></div>
+  <div id="flash" class="flash hidden"></div>
+
+  <!-- Foto recién hecha, o abierta desde el álbum -->
+  <div id="photo" class="photo hidden" role="dialog" aria-label="Foto">
+    <img id="photo-img" alt="Foto hecha por el robot">
+    <div class="photo-side">
+      <p id="photo-text"></p>
+      <time id="photo-date"></time>
+      <button type="button" id="photo-share">Compartir</button>
+      <button type="button" id="photo-save">Guardar en el móvil</button>
+      <button type="button" id="photo-delete">Borrar</button>
+      <button type="button" id="photo-close">Cerrar</button>
+    </div>
+  </div>
+
   <!-- Pantalla de inicio: hace falta un toque para pantalla completa y cámara -->
   <div id="start" class="overlay">
     <div class="start-box">
@@ -45,7 +62,7 @@
 
   <button id="btn-panel" class="gear" aria-label="Ajustes">⚙</button>
 
-  <!-- Hablar con el robot (solo aparece si hay una IA configurada) -->
+  <!-- Hablar con el robot (aparece si el navegador entiende la voz o hay una IA configurada) -->
   <button id="btn-mirror" class="talk mirror-btn hidden" aria-label="Modo espejo">
     <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
       <ellipse cx="12" cy="10" rx="6" ry="7.5" fill="none" stroke="currentColor" stroke-width="2"/>
@@ -129,6 +146,16 @@
         <p class="note">Para hablarle, toca el micrófono abajo a la izquierda. La clave se guarda solo en
           este móvil: usa una con límite de gasto.</p>
       </div>
+    </section>
+
+    <section>
+      <h3>Fotos</h3>
+      <p class="note">Dile «hazme una foto»: cuenta hasta tres y la guarda aquí. También entiende «enséñame la
+        última foto», «modo espejo» y «sube el volumen», aunque no haya IA.</p>
+      <div class="buttons"><button type="button" id="photo-take">Hacer una foto</button></div>
+      <div id="album" class="album"></div>
+      <p class="note">Solo están en este navegador: si borras sus datos, se pierden. Para conservar una, tócala y
+        elige «Guardar en el móvil».</p>
     </section>
 
     <section>

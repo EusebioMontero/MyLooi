@@ -81,7 +81,7 @@ export class Voice {
 
   // Habla el texto frase a frase. onSentence(frase) se llama al empezar cada una
   // (para los subtítulos). Devuelve una promesa que termina al acabar de hablar.
-  async speak(text, { voiceURI = '', pitch = 1, rate = 1, onSentence } = {}) {
+  async speak(text, { voiceURI = '', pitch = 1, rate = 1, volume = 1, onSentence } = {}) {
     const sentences = splitSentences(text);
     this.cancelled = false;
     this.speaking = true;
@@ -89,14 +89,14 @@ export class Voice {
       for (const sentence of sentences) {
         if (this.cancelled) break;
         if (onSentence) onSentence(sentence);
-        await this._speakOne(sentence, { voiceURI, pitch, rate });
+        await this._speakOne(sentence, { voiceURI, pitch, rate, volume });
       }
     } finally {
       this.speaking = false;
     }
   }
 
-  _speakOne(sentence, { voiceURI, pitch, rate }) {
+  _speakOne(sentence, { voiceURI, pitch, rate, volume }) {
     // Sin voz o si el móvil no avisa al terminar, esperamos lo que tardaría en leerse
     const estimate = Math.max(1200, sentence.length * 75 / rate);
     if (!this.canSpeak) return new Promise((resolve) => setTimeout(resolve, estimate));
@@ -107,6 +107,7 @@ export class Voice {
       if (voice) u.voice = voice;
       u.pitch = pitch;
       u.rate = rate;
+      u.volume = volume;
       let done = false;
       const finish = () => {
         if (done) return;

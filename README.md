@@ -13,6 +13,7 @@ Robot de escritorio casero inspirado en [LOOI](https://looirobot.com): un móvil
   que le enseñas (los sigue con la mirada y los comenta) y tiene **modo espejo**
 - [x] **Llamarle por su nombre**: escucha siempre la palabra «looi» (o la que elijas), sin
   internet, y atiende con la IA lo que le pidas después
+- [x] **Acciones por voz**: «hazme una foto», «modo espejo», «sube el volumen»… también sin IA
 - [ ] **Hardware** (al final):
   - Base: ESP32 + motores N20 controlados por Bluetooth (BLE) desde la web (`firmware/`)
   - Seguimiento: la base gira para tenerte siempre delante
@@ -213,6 +214,29 @@ delante cuando no está en pantalla. Para eso haría falta una app Android peque
 misma web desde GitHub Pages (así los cambios se seguirían viendo al momento) y que tenga un
 servicio que escuche la palabra y abra la app.
 
+## Acciones por voz
+
+Llámale («looi») o toca el micrófono y pídeselo. Estas órdenes las entiende él mismo, así que
+funcionan aunque no haya IA configurada (el reconocimiento de voz de Chrome sí necesita internet):
+
+| Dile… | Qué hace |
+| --- | --- |
+| «Hazme una foto», «¿nos haces un selfie?», «otra foto» | Te ves en pantalla, cuenta 3, 2, 1, flash y te la enseña |
+| «Enséñame la última foto» | La abre en grande |
+| «Modo espejo» / «deja de imitarme» | Empieza o termina el modo espejo |
+| «Sube el volumen», «habla más bajito», «volumen al 50», «silencio» | Cambia el volumen de los silbidos y de la voz |
+
+Si lo pides de otra manera («quiero un recuerdo de este momento»), la IA también puede hacer estas
+acciones añadiendo `"accion"` a su respuesta. Tocar el micrófono durante la cuenta atrás la cancela.
+
+Las fotos se guardan en **⚙ → Fotos**, solo en el navegador del móvil, y no se envían a la IA. Si
+borras los datos de Chrome se pierden: para conservar una, tócala y elige **Guardar en el móvil**
+o **Compartir**. No salen en espejo, para que se lean los textos. Se pide la foto a la resolución de
+la cámara (y se reduce a 1920 px); si el móvil no puede o tarda más de 2,5 s, usa la imagen del vídeo
+(640×480). En **⚙ → Registro** se ve cuál ha usado.
+
+Para añadir otra acción: una regla en `js/commands.js` y qué hacer en `runCommand` (`js/main.js`).
+
 ## Cómo se comporta
 
 | Situación | Reacción |
@@ -308,6 +332,8 @@ grabaciones, otras formas de decirlo que debe reconocer (`si_*`) y palabras que 
 | `js/ai.js` | Llamadas a cada proveedor de IA, lista de modelos y lectura de la respuesta |
 | `js/aiconfig.js` | Ajustes de la IA (proveedor, claves, modelo, voz) |
 | `js/conversation.js` | Instrucciones del robot para la IA e historial de la conversación |
+| `js/commands.js` | Órdenes por voz que hace él mismo y acciones que puede pedir la IA |
+| `js/photo.js` | Hacer la foto y el álbum (IndexedDB) |
 | `js/voice.js` | Escuchar (reconocimiento de voz) y hablar (síntesis de voz) |
 | `js/chirps.js` | Silbidos robóticos y efectos de sonido (Web Audio API) |
 | `js/log.js` | Registro de mensajes del panel |

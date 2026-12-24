@@ -285,6 +285,13 @@ export class Chirps {
       case 'listen': // "te escucho"
         T(0, { f0: 1000, f1: 1500, dur: 0.09, gain: 0.18 });
         break;
+      case 'count': // cuenta atrás de la foto
+        T(0, { f0: 1000, f1: 1000, dur: 0.1, gain: 0.25 });
+        break;
+      case 'shutter': // "¡clic-clac!" de cámara
+        this.noise(t, { dur: 0.05, freq: 4000, gain: 0.5 });
+        this.noise(t + 0.09, { dur: 0.07, freq: 2500, gain: 0.45 });
+        break;
       case 'kiss': // "mmm… ¡muac!"
         T(0, { f0: 700, f1: 800, dur: 0.35, type: 'triangle', vib: 6, vibDepth: 0.02, gain: 0.14 });
         T(0.42, { f0: 2600, f1: 900, dur: 0.06, gain: 0.3 });

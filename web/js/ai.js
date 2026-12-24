@@ -151,7 +151,8 @@ function openaiHeaders(cfg) {
 // La IA debe contestar {"decir": "…", "expresion": "…"}. Somos tolerantes:
 // aceptamos texto alrededor del JSON, nombres en inglés o texto sin JSON.
 // allowedGestures (opcional): si la IA añade un "gesto" de esa lista, se devuelve en gesture
-export function parseReply(text, allowedExpressions, allowedGestures = []) {
+// allowedActions (opcional): lo mismo con "accion" (commands.js), que se devuelve en action
+export function parseReply(text, allowedExpressions, allowedGestures = [], allowedActions = []) {
   const raw = String(text || '').trim();
   let obj = null;
   try {
@@ -175,9 +176,18 @@ export function parseReply(text, allowedExpressions, allowedGestures = []) {
   const reply = { say, expression };
   const gesture = obj ? obj.gesto ?? obj.gesture : null;
   if (gesture) {
-    // "Música" → "musica", "lágrima" → "lagrima"
-    const g = String(gesture).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const g = plain(gesture);
     if (allowedGestures.includes(g)) reply.gesture = g;
   }
+  const action = obj ? obj.accion ?? obj.acción ?? obj.action : null;
+  if (action) {
+    const a = plain(action);
+    if (allowedActions.includes(a)) reply.action = a;
+  }
   return reply;
+}
+
+// "Música" → "musica", "lágrima" → "lagrima"
+function plain(name) {
+  return String(name).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }

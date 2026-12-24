@@ -372,3 +372,81 @@ textarea { resize: vertical; font-family: inherit; line-height: 1.4; }
   background: #ff5a5a;
 }
 .edge-hint.alert { background: #ff5a5a; opacity: 0.7; }
+
+/* Hacer una foto: la cámara se ve un momento, en espejo, para colocarse */
+#cam.finder, .countdown {
+  left: 50%;
+  bottom: 10px;
+  width: auto;
+  height: 42vh;
+  aspect-ratio: 4 / 3;
+  border-radius: 14px;
+  z-index: 26;
+}
+#cam.finder {
+  opacity: 1;
+  object-fit: cover;
+  border: 2px solid var(--accent);
+  transform: translateX(-50%) scaleX(-1);
+}
+.countdown {
+  position: fixed;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform: translateX(-50%);
+  color: #fff;
+  font-size: 22vh;
+  font-weight: 700;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+/* Pantalla en blanco: de flash y para iluminar la cara */
+.flash {
+  position: fixed;
+  inset: 0;
+  background: #fff;
+  z-index: 40;
+  pointer-events: none;
+}
+.flash.fade { opacity: 0; transition: opacity 0.4s; }
+
+.photo {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.88);
+  z-index: 35;
+  touch-action: manipulation;
+}
+.photo img {
+  min-width: 0;
+  max-width: calc(100vw - 220px);
+  max-height: calc(100vh - 24px);
+  border: 6px solid #f4f4f4;
+  border-radius: 6px;
+}
+.photo-side { flex: none; width: 170px; display: flex; flex-direction: column; gap: 8px; }
+.photo-side p { margin: 0; font-size: 18px; }
+.photo-side time { color: var(--muted); font-size: 13px; }
+.photo-side button {
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #1b2027;
+  color: var(--text);
+  font-size: 15px;
+}
+.photo-side button.confirm { background: #5a1f24; border-color: #8a2d35; }
+@media (orientation: portrait) {
+  .photo { flex-direction: column; }
+  .photo img { max-width: calc(100vw - 24px); max-height: 55vh; }
+}
+
+.album { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+.album button { padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: #0b0d10; aspect-ratio: 4 / 3; }
+.album img { display: block; width: 100%; height: 100%; object-fit: cover; }
