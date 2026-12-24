@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Actualizar MyLooi</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #000; color: #e8edf2; font: 18px/1.5 system-ui, sans-serif; text-align: center; }
+    main { padding: 24px; max-width: 480px; }
+    h1 { color: #38e1ff; }
+    a { display: inline-block; margin-top: 12px; padding: 12px 22px; border-radius: 10px; background: #38e1ff; color: #001318; font-weight: 600; text-decoration: none; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>MyLooi</h1>
+    <p id="status">Actualizando…</p>
+    <a id="open" href="./" hidden>Abrir MyLooi</a>
+  </main>
+  <!-- Página de rescate: baja otra vez todos los archivos de la web aunque Chrome
+       tenga copias antiguas. No toca los ajustes, las claves, las personas ni las fotos. -->
+  <script type="module">
+    const status = document.getElementById('status');
+    const base = new URL('./', location.href);
+    const fresh = async (path) => {
+      const res = await fetch(new URL(path, base), { cache: 'reload' });
+      if (!res.ok) throw new Error(`${path}: ${res.status}`);
+      return res.text();
+    };
+    try {
+      const { version } = JSON.parse(await fresh('version.json'));
+      const html = await fresh('./');
+      await fresh('index.html');
+      // Archivos que nombra la página y, siguiendo los import, todos los módulos
+      const done = new Set();
+      const visit = async (path) => {
+        if (done.has(path)) return;
+        done.add(path);
+        const text = await fresh(path);
+        if (!path.endsWith('.js')) return;
+        const names = [...text.matchAll(/['"]\.\/([\w-]+\.js)['"]/g)].map((m) => `js/${m[1]}`);
+        await Promise.all(names.map(visit));
+      };
+      const files = [...html.matchAll(/(?:href|src)="((?:css|js)\/[^"]+|manifest\.webmanifest)"/g)].map((m) => m[1]);
+      await Promise.all(files.map(visit));
+      const reg = 'serviceWorker' in navigator && (await navigator.serviceWorker.getRegistration());
+      if (reg) await reg.update().catch(() => {});
+      status.textContent = `Listo: ${version}`;
+    } catch (err) {
+      status.textContent = `No se ha podido actualizar (${err.message}). ¿Hay internet? Recarga esta página para probar otra vez.`;
+    }
+    document.getElementById('open').hidden = false;
+  </script>
+</body>
+</html>

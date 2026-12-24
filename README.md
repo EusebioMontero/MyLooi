@@ -38,6 +38,8 @@ La web se publica sola con GitHub Actions cada vez que haces `push` a `main` con
 
 Al abrirla comprueba si hay una versión nueva y se actualiza sola. La versión sale en la pantalla de
 inicio y en **⚙ → Versión**, donde también puedes buscar actualizaciones con la app en marcha.
+Si se quedara con una versión antigua, abre
+**https://eusebiomontero.github.io/MyLooi/actualizar.html**: vuelve a bajarlo todo sin borrar tus datos.
 
 La primera vez descarga unos 27 MB (MediaPipe, los modelos de caras y el de reconocimiento);
 después tira de caché.
