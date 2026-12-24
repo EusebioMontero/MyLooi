@@ -92,9 +92,21 @@ persona o pasan 5 minutos sin hablar. El reconocimiento de voz de Chrome necesit
 Por defecto el robot no habla con palabras: contesta con **silbidos y pitidos** sintetizados
 (Web Audio API, `js/chirps.js`) y el texto se lee en los subtítulos. Cada frase suena según sus
 sílabas y la emoción que elige la IA: contento es agudo y rápido, triste grave y lento,
-enfadado áspero… y las preguntas acaban subiendo. En **Voz** puedes volver a la voz sintética.
-También pita en las reacciones (saludar, toques, sustos, mareo, dormirse, despedirse);
-se quita en **⚙ → Sonido**.
+enfadado áspero… y las preguntas acaban subiendo. En **⚙ → Voz y sonido** puedes
+cambiar a otra voz. También pita en las reacciones (saludar, toques, sustos, mareo, dormirse,
+despedirse); se quita ahí mismo.
+
+### Voz natural de Gemini (opcional)
+
+En **⚙ → Voz y sonido → Voz** elige **Voz natural de Gemini**, pega una clave de
+[Google AI Studio](https://aistudio.google.com/) (la misma que para el proveedor Gemini) y pulsa
+**Probar la voz**. Usa `gemini-3.8-flash-lite-tts` (`js/gemini-voice.js`) y le indica el tono según la
+expresión del robot: alegre, triste, asustado…
+
+- El texto de todo lo que dice, incluidas las reacciones con tu nombre, se envía a Google. En el
+  nivel gratuito puede usarlo para mejorar sus productos.
+- Si falla o tarda más de 12 s, habla con la voz del móvil durante un minuto y lo anota en el registro.
+- Las frases repetidas no se vuelven a pedir mientras la app siga abierta.
 
 ## Registro
 
@@ -335,6 +347,7 @@ grabaciones, otras formas de decirlo que debe reconocer (`si_*`) y palabras que 
 | `js/commands.js` | Órdenes por voz que hace él mismo y acciones que puede pedir la IA |
 | `js/photo.js` | Hacer la foto y el álbum (IndexedDB) |
 | `js/voice.js` | Escuchar (reconocimiento de voz) y hablar (síntesis de voz) |
+| `js/gemini-voice.js` | Voz natural de Gemini, opcional |
 | `js/chirps.js` | Silbidos robóticos y efectos de sonido (Web Audio API) |
 | `js/log.js` | Registro de mensajes del panel |
 | `js/settings.js` | Ajustes guardados en el navegador |

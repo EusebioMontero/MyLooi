@@ -157,6 +157,26 @@ export class Chirps {
     this._track(src);
   }
 
+  // Suena una grabación (la voz de Gemini). Termina al acabar o al cortarla con stop().
+  play(buffer) {
+    this._wake();
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(this.master);
+    this.active.add(src);
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        this.active.delete(src);
+        resolve();
+      };
+      // Por si el navegador pausa el audio y no avisa del final
+      const timer = setTimeout(finish, buffer.duration * 1000 + 2000);
+      src.onended = finish;
+      src.start();
+    });
+  }
+
   _track(node) {
     this.active.add(node);
     node.onended = () => this.active.delete(node);

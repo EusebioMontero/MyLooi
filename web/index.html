@@ -132,11 +132,6 @@
         </div>
         <label class="col"><span>Personalidad</span>
           <textarea id="ai-personality" rows="3"></textarea></label>
-        <label class="row"><span>Voz</span><select id="ai-voice"></select></label>
-        <label class="col"><span>Tono <output id="out-ai-pitch"></output></span>
-          <input type="range" id="ai-pitch" min="0.5" max="2" step="0.05"></label>
-        <label class="col"><span>Velocidad <output id="out-ai-rate"></output></span>
-          <input type="range" id="ai-rate" min="0.6" max="1.6" step="0.05"></label>
         <div class="buttons"><button type="button" id="ai-test">Probar</button></div>
         <p class="note" id="ai-status"></p>
         <form id="ai-typed" class="ask-row" autocomplete="off">
@@ -244,7 +239,24 @@
     </section>
 
     <section>
-      <h3>Sonido</h3>
+      <h3>Voz y sonido</h3>
+      <label class="row"><span>Voz</span><select id="ai-voice"></select></label>
+      <div id="gemini-fields">
+        <label class="row"><span>Voz de Gemini</span><select id="gemini-voice"></select></label>
+        <label class="col"><span>Clave de Google AI Studio</span>
+          <input type="password" id="gemini-key" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>
+        <p class="note">Con esta voz, el texto de todo lo que dice el robot (también tu nombre) se envía a Google.
+          En el nivel gratuito puede usarlo para mejorar sus productos. Si falla, habla con la voz del móvil.
+          La clave es la misma que la del proveedor Google Gemini.</p>
+      </div>
+      <div id="tone-fields">
+        <label class="col"><span>Tono <output id="out-ai-pitch"></output></span>
+          <input type="range" id="ai-pitch" min="0.5" max="2" step="0.05"></label>
+        <label class="col"><span>Velocidad <output id="out-ai-rate"></output></span>
+          <input type="range" id="ai-rate" min="0.6" max="1.6" step="0.05"></label>
+      </div>
+      <div class="buttons"><button type="button" id="voice-test">Probar la voz</button></div>
+      <p class="note" id="voice-status" aria-live="polite"></p>
       <label class="col"><span>Volumen <output id="out-volume"></output></span>
         <input type="range" id="set-volume" min="0" max="1" step="0.05"></label>
       <label class="row"><span>Pitidos en las reacciones</span><input type="checkbox" id="set-sfx"></label>

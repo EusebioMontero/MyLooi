@@ -12,9 +12,10 @@ import { WakeDetector, WakeListener, calibrate, bestSubset } from './wake.js';
 import { FaceViews, People } from './people.js';
 import { loadSettings, saveSettings, resetSettings } from './settings.js';
 import { PROVIDERS, isConfigured, listModels } from './ai.js';
-import { loadAiConfig, saveAiConfig, activeProvider, CHIRPS } from './aiconfig.js';
+import { loadAiConfig, saveAiConfig, activeProvider, CHIRPS, GEMINI } from './aiconfig.js';
 import { Voice, splitSentences } from './voice.js';
 import { Chirps } from './chirps.js';
+import { GeminiVoice, GEMINI_VOICES } from './gemini-voice.js';
 import { parseCommand, AI_ACTIONS } from './commands.js';
 import { Album, takePicture, photoName } from './photo.js';
 import { log, captureErrors, formatTime } from './log.js';
@@ -38,6 +39,7 @@ const faceViews = new FaceViews();
 const aiConfig = loadAiConfig();
 const voice = new Voice();
 const chirps = new Chirps();
+const geminiVoice = new GeminiVoice(chirps);
 const conversation = new Conversation();
 const perception = new Perception($('cam'));
 const moodReader = new MoodReader();
@@ -50,12 +52,7 @@ behavior.onSound = (name) => {
 // Frases cortas de las reacciones (al ver un objeto, tu ánimo…)
 behavior.onSpeak = (text, expr) => {
   if (!settings.sfx || talking) return;
-  if (aiConfig.voiceURI === CHIRPS) {
-    chirps.stop();
-    chirps.speak([text], { mood: expr, pitch: aiConfig.pitch, rate: aiConfig.rate });
-  } else {
-    voice.speak(text, { voiceURI: aiConfig.voiceURI, pitch: aiConfig.pitch, rate: aiConfig.rate, volume: settings.volume }).catch(() => {});
-  }
+  sayReaction(text, expr);
 };
 
 const status = { camera: 'sin iniciar', vision: 'sin iniciar', recog: 'sin iniciar' };
@@ -870,8 +867,7 @@ async function talk(typed) {
   chirps.unlock(); // el toque permite al navegador sonar
   if (talking) {
     shotCancelled = true;
-    voice.stop();
-    chirps.stop();
+    stopSpeaking();
     return null;
   }
   if (shooting) return null;
@@ -950,25 +946,83 @@ function needAi() {
   log.warn('Para hablar, configura un proveedor de IA en el panel');
 }
 
+// Con qué voz habla: la de Gemini si está elegida, con clave y sin fallos recientes
+function geminiKey() {
+  return (aiConfig.keys.gemini || '').trim();
+}
+
+function useGemini() {
+  return aiConfig.voiceURI === GEMINI && !!geminiKey() && !geminiVoice.paused;
+}
+
+// Audio de Gemini para una frase: null si se ha cancelado, undefined si ha fallado
+async function geminiAudio(text, mood) {
+  const t0 = performance.now();
+  try {
+    const audio = await geminiVoice.prepare(text, { key: geminiKey(), voice: aiConfig.geminiVoice, mood });
+    if (audio) log.info(`Voz de Gemini lista en ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    return audio;
+  } catch (err) {
+    log.error(`Voz de Gemini: ${err.message}. Durante un minuto uso la del móvil.`);
+    return undefined;
+  }
+}
+
+// La voz del móvil, también cuando la de Gemini no está disponible
+function phoneVoice() {
+  return aiConfig.voiceURI === GEMINI
+    ? { voiceURI: '', pitch: 1, rate: 1, volume: settings.volume }
+    : { voiceURI: aiConfig.voiceURI, pitch: aiConfig.pitch, rate: aiConfig.rate, volume: settings.volume };
+}
+
+// Frase corta de una reacción (el subtítulo ya lo ha puesto behavior.js)
+async function sayReaction(text, expr) {
+  if (aiConfig.voiceURI === CHIRPS) {
+    chirps.stop();
+    chirps.speak([text], { mood: expr, pitch: aiConfig.pitch, rate: aiConfig.rate });
+    return;
+  }
+  if (useGemini()) {
+    const audio = await geminiAudio(text, expr);
+    if (audio === null || talking || behavior.talk) return; // ya está con otra cosa
+    if (audio) {
+      chirps.stop();
+      behavior.lastSpeechAt = performance.now() + audio.duration * 1000; // que no se oiga a sí mismo
+      await geminiVoice.play(audio, text);
+      return;
+    }
+  }
+  voice.speak(text, phoneVoice()).catch(() => {});
+}
+
+function stopSpeaking() {
+  voice.stop();
+  chirps.stop();
+  geminiVoice.stop();
+}
+
 // Dice la respuesta de la IA con su expresión y su gesto
 async function speakReply(reply) {
-  behavior.setTalk('speaking', reply.expression, performance.now());
-  if (reply.gesture) {
-    behavior.gesture(reply.gesture, performance.now());
-    log.info(`Gesto de la IA: ${reply.gesture}`);
-  }
-  const voiceOptions = {
-    pitch: aiConfig.pitch,
-    rate: aiConfig.rate,
-    volume: settings.volume,
-    onSentence: (sentence) => eyes.say(sentence, 20000),
-  };
+  let audio;
   try {
-    if (aiConfig.voiceURI === CHIRPS) {
+    if (useGemini()) {
+      behavior.setTalk('thinking', null, performance.now()); // mientras llega el audio
+      audio = await geminiAudio(reply.say, reply.expression);
+      if (audio === null) return; // cancelado con el micrófono
+    }
+    behavior.setTalk('speaking', reply.expression, performance.now());
+    if (reply.gesture) {
+      behavior.gesture(reply.gesture, performance.now());
+      log.info(`Gesto de la IA: ${reply.gesture}`);
+    }
+    const onSentence = (sentence) => eyes.say(sentence, 20000);
+    if (audio) {
+      await geminiVoice.play(audio, reply.say, { onSentence });
+    } else if (aiConfig.voiceURI === CHIRPS) {
       // Silbidos robóticos con la emoción de la respuesta; el texto va en subtítulos
-      await chirps.speak(splitSentences(reply.say), { ...voiceOptions, mood: reply.expression });
+      await chirps.speak(splitSentences(reply.say), { pitch: aiConfig.pitch, rate: aiConfig.rate, onSentence, mood: reply.expression });
     } else {
-      await voice.speak(reply.say, { ...voiceOptions, voiceURI: aiConfig.voiceURI });
+      await voice.speak(reply.say, { ...phoneVoice(), onSentence });
     }
   } finally {
     if (eyes.caption) eyes.caption.until = performance.now() + 400; // el subtítulo se desvanece
@@ -1215,6 +1269,8 @@ function initAiPanel() {
   });
   $('ai-key').addEventListener('input', () => {
     aiConfig.keys[aiConfig.provider] = $('ai-key').value.trim();
+    if (aiConfig.provider === 'gemini') $('gemini-key').value = aiConfig.keys.gemini;
+    geminiVoice.pausedUntil = 0;
     save();
   });
   $('ai-model').addEventListener('input', () => {
@@ -1232,7 +1288,25 @@ function initAiPanel() {
   $('ai-voice').addEventListener('change', () => {
     aiConfig.voiceURI = $('ai-voice').value;
     save();
+    syncVoiceFields();
   });
+  for (const [name, description] of Object.entries(GEMINI_VOICES)) {
+    const option = document.createElement('option');
+    option.value = name;
+    option.textContent = `${name} (${description})`;
+    $('gemini-voice').appendChild(option);
+  }
+  $('gemini-voice').addEventListener('change', () => {
+    aiConfig.geminiVoice = $('gemini-voice').value;
+    save();
+  });
+  $('gemini-key').addEventListener('input', () => {
+    aiConfig.keys.gemini = $('gemini-key').value.trim();
+    if (aiConfig.provider === 'gemini') $('ai-key').value = aiConfig.keys.gemini;
+    geminiVoice.pausedUntil = 0; // con otra clave, vuelve a intentarlo
+    save();
+  });
+  $('voice-test').addEventListener('click', testVoice);
   for (const key of ['pitch', 'rate']) {
     $(`ai-${key}`).addEventListener('input', () => {
       aiConfig[key] = Number($(`ai-${key}`).value);
@@ -1280,6 +1354,29 @@ function initAiPanel() {
   syncAiPanel();
 }
 
+async function testVoice() {
+  chirps.unlock();
+  if (talking || shooting || commenting || behavior.talk) return;
+  const status = $('voice-status');
+  geminiVoice.pausedUntil = 0;
+  if (aiConfig.voiceURI === GEMINI && !geminiKey()) {
+    status.textContent = 'Falta la clave de Google AI Studio.';
+    return;
+  }
+  status.textContent = 'Probando…';
+  await speakReply({ say: '¡Hola! Soy MyLooi. ¿Qué te parece mi voz?', expression: 'happy' });
+  status.textContent = geminiVoice.paused ? 'La voz de Gemini ha fallado: el motivo está en el Registro.' : '';
+}
+
+function syncVoiceFields() {
+  const gemini = aiConfig.voiceURI === GEMINI;
+  $('gemini-fields').classList.toggle('hidden', !gemini);
+  $('tone-fields').classList.toggle('hidden', gemini); // Gemini pone el tono según la emoción
+  $('gemini-voice').value = aiConfig.geminiVoice;
+  $('gemini-key').value = aiConfig.keys.gemini || '';
+  $('voice-status').textContent = '';
+}
+
 function syncAiPanel() {
   const p = aiConfig.provider;
   const info = PROVIDERS[p] || PROVIDERS.none;
@@ -1310,6 +1407,7 @@ function fillVoices() {
     sel.appendChild(option);
   };
   add(CHIRPS, 'Silbidos robóticos (sin palabras)');
+  add(GEMINI, 'Voz natural de Gemini (internet y clave)');
   add('', 'Voz sintética automática (español)');
   for (const v of voice.voices()) {
     const option = document.createElement('option');
@@ -1319,6 +1417,7 @@ function fillVoices() {
   }
   sel.value = aiConfig.voiceURI;
   if (sel.value !== aiConfig.voiceURI) sel.value = CHIRPS; // voz que ya no existe en el móvil
+  syncVoiceFields();
 }
 
 // ---------------------------------------------------------------------------
@@ -1687,6 +1786,6 @@ if ('serviceWorker' in navigator) {
 // Para depurar desde la consola de Chrome (chrome://inspect)
 window.mylooi = {
   eyes, behavior, tracker, recognizer, people, settings, aiConfig, voice, chirps, conversation, talk, log,
-  perception, moodReader, actionReader, watcher, mirrorMapper, setMirror, album, shootPhoto,
+  perception, moodReader, actionReader, watcher, mirrorMapper, setMirror, album, shootPhoto, geminiVoice,
   wakeDetector, wakeListener, wakeStore,
 };

@@ -8,6 +8,7 @@ export const DEFAULT_PERSONALITY =
   'Eres juguetón, curioso y cariñoso. Te encanta hacer preguntas y contar curiosidades.';
 
 export const CHIRPS = 'chirps'; // valor de voiceURI para los silbidos robóticos
+export const GEMINI = 'gemini'; // valor de voiceURI para la voz natural de Gemini
 const VERSION = 2;
 
 const DEFAULTS = {
@@ -17,9 +18,10 @@ const DEFAULTS = {
   models: {},    // { anthropic: 'claude-haiku-5-5', … }
   baseUrl: '',   // solo para «Compatible con OpenAI»
   personality: DEFAULT_PERSONALITY,
-  // 'chirps' = silbidos robóticos; '' = voz sintética automática en español;
+  // 'chirps' = silbidos robóticos; 'gemini' = voz natural por internet; '' = voz sintética automática en español;
   // cualquier otro valor = una voz concreta del sintetizador
   voiceURI: CHIRPS,
+  geminiVoice: 'Leda', // la clave es keys.gemini, la misma que para charlar
   pitch: 1,      // tono (en los silbidos, 1 = normal)
   rate: 1,       // velocidad
 };
